@@ -1,0 +1,492 @@
+/* Railroad regex builder: the diagram (SVG), the piece editor popup and the output panel. */
+(function (RR) {
+  "use strict";
+
+  const SVGNS = "http://www.w3.org/2000/svg";
+  const BOX_H = 30, GAP = 30, PAD = 12, ARC = 10, VGAP = 14, LOOP = 14, BYPASS = 14, MARGIN = 24;
+  const STORE = "rr-pattern-v1";
+
+  // --- small helpers -----------------------------------------------------------------------------
+  function h(tag, attrs, ...kids) {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v === null || v === undefined || v === false) continue;
+      if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+      else if (k === "dataset") Object.assign(e.dataset, v);
+      else if (k in e && typeof v !== "string") e[k] = v;
+      else e.setAttribute(k, v === true ? "" : v);
+    }
+    for (const c of kids.flat(Infinity)) if (c !== null && c !== undefined && c !== false) e.append(c instanceof Node ? c : String(c));
+    return e;
+  }
+  function s(tag, attrs, ...kids) {
+    const e = document.createElementNS(SVGNS, tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v === null || v === undefined) continue;
+      if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v);
+    }
+    for (const c of kids) e.append(c instanceof Node ? c : document.createTextNode(String(c)));
+    return e;
+  }
+  const canvas = document.createElement("canvas").getContext("2d");
+  function textWidth(text, font) { canvas.font = font; return canvas.measureText(text).width; }
+  const MONO = "13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+  const SANS = "11px system-ui, sans-serif";
+
+  // --- state -------------------------------------------------------------------------------------
+  let pattern = load();
+  let selected = null;           // id of the piece being edited
+  const undo = [], redo = [];
+  let lastKey = null, lastAt = 0;
+
+  function load() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORE));
+      if (saved && Array.isArray(saved.items)) { RR.syncIds(saved); return saved; }
+    } catch (_) { /* start fresh */ }
+    return RR.presets["Your example: loc-abc-wxyz"]();
+  }
+  function save() { try { localStorage.setItem(STORE, JSON.stringify(pattern)); } catch (_) { /* private mode */ } }
+
+  /** Change the pattern. Edits with the same key in quick succession (typing) are one undo step. */
+  function change(fn, key) {
+    const now = Date.now();
+    if (!(key && key === lastKey && now - lastAt < 1500)) { undo.push(JSON.stringify(pattern)); redo.length = 0; }
+    lastKey = key || null; lastAt = now;
+    fn();
+    save();
+    render();
+  }
+  function restore(from, to) {
+    if (!from.length) return;
+    to.push(JSON.stringify(pattern));
+    pattern = JSON.parse(from.pop());
+    lastKey = null;
+    if (selected && !RR.find(pattern.items, selected)) selected = null;
+    save();
+    render();
+    openEditor();
+  }
+
+  // --- layout --------------------------------------------------------------------------------
+  // Each layout: { w, up, down, render(layers, x, y) } where y is the track line, up/down the room above/below it.
+
+  function line(L, x1, y, x2) { L.lines.append(s("path", { d: `M${x1} ${y}H${x2}`, class: "rr-track" })); }
+
+  function plus(L, x, y, list, index) {
+    const g = s("g", { class: "rr-plus", transform: `translate(${x} ${y})`, role: "button", tabindex: "0",
+      "aria-label": "Add a piece here", "data-testid": "rr-plus",
+      onclick: (e) => { e.stopPropagation(); openInsertMenu(list, index, g); },
+      onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openInsertMenu(list, index, g); } } },
+    s("circle", { r: 8 }), s("path", { d: "M-4 0H4M0 -4V4" }));
+    L.plus.append(g);
+  }
+
+  function layoutSeq(items) {
+    const parts = items.map(layoutNode);
+    if (!parts.length) {
+      const w = GAP * 1.4;
+      return { w, up: 10, down: 10, render(L, x, y) { line(L, x, y, x + w); plus(L, x + w / 2, y, items, 0); } };
+    }
+    const w = GAP + parts.reduce((t, p) => t + p.w + GAP, 0);
+    return {
+      w, up: Math.max(...parts.map((p) => p.up)), down: Math.max(...parts.map((p) => p.down)),
+      render(L, x, y) {
+        let cx = x;
+        line(L, cx, y, cx + GAP); plus(L, cx + GAP / 2, y, items, 0); cx += GAP;
+        parts.forEach((p, i) => {
+          p.render(L, cx, y); cx += p.w;
+          line(L, cx, y, cx + GAP); plus(L, cx + GAP / 2, y, items, i + 1); cx += GAP;
+        });
+      },
+    };
+  }
+
+  function boxLabel(n) {
+    if (n.type === "text") return n.text ? n.text.replace(/ /g, "␣") : "empty";
+    if (n.type === "any") return "any character";
+    const parts = [];
+    if (n.lower) parts.push("a–z");
+    if (n.upper) parts.push("A–Z");
+    if (n.digits) parts.push("0–9");
+    if (n.extra) parts.push(Array.from(new Set(Array.from(n.extra))).join("").replace(/ /g, "␣"));
+    return parts.length ? parts.join(" ") : "nothing";
+  }
+
+  function layoutBox(n) {
+    const label = boxLabel(n);
+    const mono = n.type === "text" || (n.type === "chars" && !n.lower && !n.upper && !n.digits);
+    const w = Math.max(40, textWidth(label, mono ? MONO : "13px system-ui, sans-serif") + PAD * 2);
+    return {
+      w, up: BOX_H / 2, down: BOX_H / 2,
+      render(L, x, y) {
+        const cls = `rr-node rr-${n.type}${n.id === selected ? " rr-selected" : ""}${n.type === "text" && !n.text ? " rr-empty" : ""}`;
+        const g = s("g", { class: cls, "data-id": n.id, "data-testid": "rr-node", "data-type": n.type, role: "button", tabindex: "0",
+          onclick: (e) => { e.stopPropagation(); select(n.id); },
+          onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); select(n.id); } } },
+        s("title", {}, RR.describeNode(n)),
+        s("rect", { x, y: y - BOX_H / 2, width: w, height: BOX_H, rx: n.type === "text" ? BOX_H / 2 : 5 }),
+        s("text", { x: x + w / 2, y: y + 4.5, class: mono ? "rr-mono" : "" }, label));
+        L.shapes.append(g);
+      },
+    };
+  }
+
+  function layoutChoice(n) {
+    const branches = n.options.map((o) => layoutSeq(o));
+    const addW = textWidth("+ option", SANS) + PAD * 2;
+    const add = { w: addW, up: 10, down: 10 };
+    const W = Math.max(addW, ...branches.map((b) => b.w));
+    const offsets = [0];
+    for (let i = 1; i < branches.length; i++) offsets.push(offsets[i - 1] + branches[i - 1].down + VGAP + branches[i].up);
+    const last = branches[branches.length - 1];
+    const addOff = (branches.length ? offsets[offsets.length - 1] + last.down : 0) + VGAP + add.up;
+    const w = W + ARC * 4;
+    const up = (branches.length ? branches[0].up : 10) + 18; // room for the "one of" tab
+    const down = addOff + add.down + 6;
+    return {
+      w, up, down,
+      render(L, x, y) {
+        const sel = n.id === selected ? " rr-selected" : "";
+        const frame = s("g", { class: `rr-choice${sel}`, "data-id": n.id, "data-testid": "rr-choice", role: "button", tabindex: "0",
+          onclick: (e) => { e.stopPropagation(); select(n.id); },
+          onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); select(n.id); } } },
+        s("rect", { x: x + ARC - 4, y: y - up + 2, width: w - 2 * ARC + 8, height: up + down - 2, rx: 8, class: "rr-choice-frame" }),
+        s("text", { x: x + ARC + 4, y: y - up + 13, class: "rr-choice-tab" }, "one of ▾"));
+        L.frames.append(frame);
+        const right = x + w;
+        branches.forEach((b, i) => {
+          const yi = y + offsets[i];
+          if (i === 0) line(L, x, y, x + 2 * ARC);
+          else L.lines.append(s("path", { class: "rr-track", d: `M${x} ${y}Q${x + ARC} ${y} ${x + ARC} ${y + ARC}V${yi - ARC}Q${x + ARC} ${yi} ${x + 2 * ARC} ${yi}` }));
+          b.render(L, x + 2 * ARC, yi);
+          line(L, x + 2 * ARC + b.w, yi, right - 2 * ARC);
+          if (i === 0) line(L, right - 2 * ARC, y, right);
+          else L.lines.append(s("path", { class: "rr-track", d: `M${right - 2 * ARC} ${yi}Q${right - ARC} ${yi} ${right - ARC} ${yi - ARC}V${y + ARC}Q${right - ARC} ${y} ${right} ${y}` }));
+        });
+        // the grey "add an option" branch
+        const ya = y + addOff;
+        L.lines.append(s("path", { class: "rr-track rr-ghost", d: `M${x} ${y}Q${x + ARC} ${y} ${x + ARC} ${y + ARC}V${ya - ARC}Q${x + ARC} ${ya} ${x + 2 * ARC} ${ya}H${right - 2 * ARC}Q${right - ARC} ${ya} ${right - ARC} ${ya - ARC}V${y + ARC}Q${right - ARC} ${y} ${right} ${y}` }));
+        const ax = x + 2 * ARC + (W - addW) / 2;
+        L.plus.append(s("g", { class: "rr-add-option", role: "button", tabindex: "0", "data-testid": "rr-add-option",
+          onclick: (e) => { e.stopPropagation(); addOption(n); },
+          onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); addOption(n); } } },
+        s("rect", { x: ax, y: ya - 10, width: addW, height: 20, rx: 10 }), s("text", { x: ax + addW / 2, y: ya + 4 }, "+ option")));
+      },
+    };
+  }
+
+  function repeatLabel(min, max) {
+    if (max === null) return min === 0 ? "any number of times" : min === 1 ? "once or more" : `${min} or more times`;
+    if (min === max) return `${min} times`;
+    if (min === 0 && max === 1) return "optional";
+    return `${min}–${max} times`;
+  }
+
+  function layoutNode(n) {
+    const inner = n.type === "choice" ? layoutChoice(n) : layoutBox(n);
+    const optional = n.min === 0;
+    const loops = n.max === null || n.max > 1;
+    const side = optional || loops ? ARC * 2 : 0;
+    const label = n.min === 1 && n.max === 1 ? "" : repeatLabel(n.min, n.max);
+    const w = inner.w + side * 2;
+    const up = inner.up + (optional ? BYPASS : 0);
+    const down = inner.down + (loops ? LOOP + 14 : optional ? 0 : 0);
+    return {
+      w, up, down,
+      render(L, x, y) {
+        if (side) { line(L, x, y, x + side); line(L, x + w - side, y, x + w); }
+        inner.render(L, x + side, y);
+        const r = x + w;
+        if (optional) {
+          const by = y - inner.up - BYPASS + 4;
+          L.lines.append(s("path", { class: "rr-track rr-bypass", d: `M${x} ${y}Q${x + ARC} ${y} ${x + ARC} ${y - ARC}V${by + ARC}Q${x + ARC} ${by} ${x + 2 * ARC} ${by}H${r - 2 * ARC}Q${r - ARC} ${by} ${r - ARC} ${by + ARC}V${y - ARC}Q${r - ARC} ${y} ${r} ${y}` }));
+          if (!loops) L.labels.append(s("text", { x: x + w / 2, y: by - 4, class: "rr-repeat" }, "optional"));
+        }
+        if (loops) {
+          const ly = y + inner.down + LOOP;
+          L.lines.append(s("path", { class: "rr-track rr-loop",
+            d: `M${r - side} ${y}Q${r - ARC} ${y} ${r - ARC} ${y + ARC}V${ly - ARC}Q${r - ARC} ${ly} ${r - 2 * ARC} ${ly}H${x + 2 * ARC}Q${x + ARC} ${ly} ${x + ARC} ${ly - ARC}V${y + ARC}Q${x + ARC} ${y} ${x + side} ${y}` }));
+          const mx = x + w / 2; // arrow: the loop runs back to the left
+          L.lines.append(s("path", { class: "rr-arrowhead", d: `M${mx + 3} ${ly - 4}L${mx - 3} ${ly}L${mx + 3} ${ly + 4}` }));
+          L.labels.append(s("text", { x: x + w / 2, y: ly + 13, class: "rr-repeat", "data-testid": "rr-repeat" }, label));
+        }
+      },
+    };
+  }
+
+  // --- render ------------------------------------------------------------------------------------
+  const els = {};
+
+  function render() {
+    const seq = layoutSeq(pattern.items);
+    const startW = 30, endW = 30;
+    const width = MARGIN * 2 + startW + seq.w + endW;
+    const height = MARGIN * 2 + seq.up + seq.down + 16;
+    const y = MARGIN + seq.up + 10;
+    const scale = Math.min(1.35, Math.max(1, (els.diagram.clientWidth - 20) / width)); // use the room there is
+    const svg = s("svg", { width: Math.round(width * scale), height: Math.round(height * scale), viewBox: `0 0 ${width} ${height}`, "data-testid": "rr-diagram", onclick: () => select(null) });
+    const L = { frames: s("g"), lines: s("g"), shapes: s("g"), labels: s("g"), plus: s("g") };
+    svg.append(L.frames, L.lines, L.shapes, L.labels, L.plus);
+    const x0 = MARGIN;
+    L.shapes.append(s("g", { class: "rr-end" }, s("circle", { cx: x0 + 8, cy: y, r: 7 }), s("text", { x: x0 + 8, y: y - 14 }, "start")));
+    line(L, x0 + 15, y, x0 + startW);
+    seq.render(L, x0 + startW, y);
+    const xe = x0 + startW + seq.w;
+    line(L, xe, y, xe + endW - 15);
+    L.shapes.append(s("g", { class: "rr-end" }, s("circle", { cx: xe + endW - 8, cy: y, r: 7, class: "rr-end-ring" }),
+      s("circle", { cx: xe + endW - 8, cy: y, r: 3.5 }), s("text", { x: xe + endW - 8, y: y - 14 }, "end")));
+    els.diagram.replaceChildren(svg);
+    renderOutput();
+    placePopup();
+  }
+
+  function renderOutput() {
+    const regex = RR.toRegex(pattern);
+    els.regex.textContent = regex;
+    els.sentence.textContent = RR.sentence(pattern);
+    els.whole.checked = pattern.whole;
+    if (document.activeElement !== els.name) els.name.value = pattern.name || "";
+    els.nameError.hidden = RR.validName(pattern.name);
+    els.undo.disabled = !undo.length;
+    els.redo.disabled = !redo.length;
+    renderExamples();
+    renderTry();
+  }
+
+  function compiled() {
+    try { return new RegExp(RR.toRegex(Object.assign({}, pattern, { name: RR.validName(pattern.name) ? pattern.name : "" })), "u"); }
+    catch (_) { return null; }
+  }
+
+  function renderExamples() {
+    const re = compiled();
+    const list = pattern.items.length ? RR.examples(pattern, 8) : [];
+    els.examples.replaceChildren(...list.map((v) => h("li", { class: re && re.test(v) ? "" : "rr-bad", "data-testid": "rr-example" },
+      h("code", {}, v === "" ? "(empty)" : v))));
+  }
+
+  function renderTry() {
+    const re = compiled();
+    const lines = els.tryInput.value.split("\n").filter((l) => l.length);
+    els.tryOut.replaceChildren(...lines.map((l) => {
+      const m = re ? re.exec(l) : null;
+      const shown = m && !pattern.whole && m[0]
+        ? [l.slice(0, m.index), h("mark", {}, m[0]), l.slice(m.index + m[0].length)]
+        : [l];
+      return h("li", { class: m ? "rr-yes" : "rr-no", "data-testid": "rr-try-result" }, h("span", { class: "rr-tick" }, m ? "✓" : "✗"), h("code", {}, shown));
+    }));
+  }
+
+  // --- editing -----------------------------------------------------------------------------------
+  function select(id) {
+    closeMenu();
+    selected = id;
+    render();
+    openEditor();
+  }
+
+  function insert(list, index, type) {
+    const node = RR.make(type);
+    change(() => list.splice(index, 0, node));
+    // a new choice: start typing its first option
+    select(type === "choice" ? node.options[0][0].id : node.id);
+  }
+
+  function addOption(choice) {
+    const node = RR.make("text");
+    change(() => choice.options.push([node]));
+    select(node.id);
+  }
+
+  function removeSelected() {
+    const at = selected && RR.find(pattern.items, selected);
+    if (!at) return;
+    change(() => at.list.splice(at.index, 1));
+    select(null);
+  }
+
+  function move(dir) {
+    const at = RR.find(pattern.items, selected);
+    const to = at.index + dir;
+    if (to < 0 || to >= at.list.length) return;
+    change(() => { at.list.splice(at.index, 1); at.list.splice(to, 0, at.node); });
+    openEditor();
+  }
+
+  // --- the insert menu -------------------------------------------------------------------------
+  const KINDS = [
+    ["text", "Text", "exact letters, e.g. loc or -"],
+    ["choice", "One of…", "choose between options, e.g. abc or def"],
+    ["chars", "Characters", "letters or digits from a set, e.g. 4 lowercase letters"],
+    ["any", "Any character", "anything at all, e.g. 1–3 of any character"],
+  ];
+
+  function openInsertMenu(list, index, anchor) {
+    closeMenu();
+    const menu = h("div", { class: "rr-menu", role: "menu", "data-testid": "rr-insert-menu" },
+      h("div", { class: "rr-menu-title" }, "Add here"),
+      KINDS.map(([type, label, hint]) => h("button", { type: "button", role: "menuitem", "data-testid": `rr-insert-${type}`,
+        onclick: () => { closeMenu(); insert(list, index, type); } }, h("strong", {}, label), h("span", {}, hint))));
+    document.body.append(menu);
+    position(menu, anchor.getBoundingClientRect());
+    menu.querySelector("button").focus();
+    els.menu = menu;
+  }
+  function closeMenu() { if (els.menu) { els.menu.remove(); els.menu = null; } }
+
+  // --- the piece editor --------------------------------------------------------------------------
+  const REPEATS = [
+    ["once", "once"], ["optional", "optional (can be left out)"], ["exactly", "exactly …"], ["between", "between … and …"],
+    ["atleast", "at least …"], ["any", "any number, or none"]];
+
+  function repeatKind(n) {
+    if (n.min === 1 && n.max === 1) return "once";
+    if (n.min === 0 && n.max === 1) return "optional";
+    if (n.min === 0 && n.max === null) return "any";
+    if (n.max === null) return "atleast";
+    return n.min === n.max ? "exactly" : "between";
+  }
+
+  function num(value, onInput, testid) {
+    return h("input", { type: "number", min: 0, max: 999, value: String(value), class: "rr-num", "data-testid": testid,
+      oninput: (e) => { const v = Math.max(0, Math.min(999, parseInt(e.target.value, 10) || 0)); onInput(v); } });
+  }
+
+  function repeatEditor(n) {
+    const kind = repeatKind(n);
+    const sel = h("select", { "data-testid": "rr-repeat-kind", onchange: (e) => {
+      const k = e.target.value;
+      change(() => {
+        if (k === "once") Object.assign(n, { min: 1, max: 1 });
+        if (k === "optional") Object.assign(n, { min: 0, max: 1 });
+        if (k === "any") Object.assign(n, { min: 0, max: null });
+        if (k === "exactly") { const v = n.max !== null && n.max > 1 ? n.max : 4; Object.assign(n, { min: v, max: v }); }
+        if (k === "between") Object.assign(n, { min: Math.max(1, n.min), max: Math.max(n.min + 2, 3) });
+        if (k === "atleast") Object.assign(n, { min: Math.max(1, n.min), max: null });
+      });
+      openEditor();
+    } }, REPEATS.map(([v, l]) => h("option", { value: v, selected: v === kind }, l)));
+    const fields = [];
+    if (kind === "exactly") fields.push(num(n.min, (v) => change(() => Object.assign(n, { min: Math.max(1, v), max: Math.max(1, v) }), `n-${n.id}`), "rr-count"), " times");
+    if (kind === "between") fields.push(num(n.min, (v) => change(() => { n.min = v; if (n.max < v) n.max = v; }, `min-${n.id}`), "rr-min"), " and ",
+      num(n.max, (v) => change(() => { n.max = Math.max(v, n.min, 1); }, `max-${n.id}`), "rr-max"), " times");
+    if (kind === "atleast") fields.push(num(n.min, (v) => change(() => { n.min = v; }, `al-${n.id}`), "rr-min"), " times");
+    return h("div", { class: "rr-field" }, h("label", {}, "How many times"), h("div", { class: "rr-row" }, sel, ...fields));
+  }
+
+  function openEditor() {
+    const at = selected && RR.find(pattern.items, selected);
+    if (!at) { els.popup.hidden = true; return; }
+    const n = at.node;
+    const body = [];
+    if (n.type === "text") {
+      body.push(h("div", { class: "rr-field" }, h("label", { for: "rr-text" }, "Text"),
+        h("input", { id: "rr-text", type: "text", value: n.text, spellcheck: false, autocomplete: "off", "data-testid": "rr-text",
+          placeholder: "e.g. loc", oninput: (e) => change(() => { n.text = e.target.value; }, `text-${n.id}`) }),
+        h("small", {}, "Matched exactly, letter for letter (case matters).")));
+    } else if (n.type === "chars") {
+      const box = (key, label) => h("label", { class: "rr-check" }, h("input", { type: "checkbox", checked: n[key], "data-testid": `rr-${key}`,
+        onchange: (e) => change(() => { n[key] = e.target.checked; }) }), label);
+      body.push(h("div", { class: "rr-field" }, h("label", {}, "Allowed characters"),
+        box("lower", "lowercase letters a–z"), box("upper", "UPPERCASE letters A–Z"), box("digits", "digits 0–9"),
+        h("label", { class: "rr-check" }, "also these: ", h("input", { type: "text", value: n.extra, class: "rr-extra", spellcheck: false,
+          "data-testid": "rr-extra", placeholder: "e.g. -_.", oninput: (e) => change(() => { n.extra = e.target.value; }, `extra-${n.id}`) })),
+        h("small", {}, "Each position is one of these characters.")));
+    } else if (n.type === "any") {
+      body.push(h("p", { class: "rr-hint" }, "Any single character: letters, digits, symbols or spaces."));
+    } else {
+      body.push(h("div", { class: "rr-field" }, h("label", {}, "Options"),
+        h("ol", { class: "rr-options" }, n.options.map((o, i) => h("li", {},
+          h("span", {}, RR.describe(o) || "nothing (so it can be left out)"),
+          h("button", { type: "button", class: "rr-small", title: "Remove this option", "data-testid": "rr-remove-option",
+            onclick: () => { change(() => n.options.splice(i, 1)); openEditor(); } }, "✕")))),
+        h("div", { class: "rr-row" },
+          h("button", { type: "button", class: "rr-small", onclick: () => addOption(n) }, "+ Add option"),
+          h("button", { type: "button", class: "rr-small", title: "An empty option means the whole choice can be left out",
+            onclick: () => { change(() => n.options.push([])); openEditor(); } }, "+ Add “nothing”")),
+        h("small", {}, "Edit an option in the diagram: click its pieces, or its + to add more.")));
+    }
+    body.push(repeatEditor(n));
+    const frag = RR.nodeRegex(n);
+    body.push(h("div", { class: "rr-field" }, h("label", {}, "As regex"), h("code", { class: "rr-frag", "data-testid": "rr-fragment" }, frag || "(matches nothing yet)")));
+    const titles = { text: "Text", chars: "Characters", any: "Any character", choice: "One of" };
+    els.popup.replaceChildren(
+      h("div", { class: "rr-popup-head" }, h("strong", {}, titles[n.type]),
+        h("span", { class: "rr-desc" }, RR.describeNode(n)),
+        h("button", { type: "button", class: "rr-close", title: "Close (Esc)", onclick: () => select(null) }, "×")),
+      ...body,
+      h("div", { class: "rr-row rr-actions" },
+        h("button", { type: "button", class: "rr-small", title: "Move left", disabled: at.index === 0, onclick: () => move(-1) }, "← Move"),
+        h("button", { type: "button", class: "rr-small", title: "Move right", disabled: at.index === at.list.length - 1, onclick: () => move(1) }, "Move →"),
+        h("span", { class: "rr-spacer" }),
+        h("button", { type: "button", class: "rr-small rr-danger", "data-testid": "rr-delete", onclick: removeSelected }, "Delete")));
+    els.popup.hidden = false;
+    placePopup();
+    const first = els.popup.querySelector("input[type=text]");
+    if (first && !els.popup.contains(document.activeElement)) first.focus();
+  }
+
+  function placePopup() {
+    if (els.popup.hidden || !selected) return;
+    const target = els.diagram.querySelector(`[data-id="${selected}"]`);
+    if (!target) { els.popup.hidden = true; return; }
+    // below the diagram, lined up with the piece, so it never hides any of the diagram
+    const r = target.getBoundingClientRect(), area = els.diagram.getBoundingClientRect();
+    position(els.popup, { left: r.left, top: area.top, bottom: area.bottom }, true);
+    // keep the live description up to date while typing
+    const at = RR.find(pattern.items, selected);
+    const desc = els.popup.querySelector(".rr-desc");
+    if (at && desc) desc.textContent = RR.describeNode(at.node);
+    const frag = els.popup.querySelector(".rr-frag");
+    if (at && frag) frag.textContent = RR.nodeRegex(at.node) || "(matches nothing yet)";
+  }
+
+  /** Put a floating element under a rectangle (or above it if there is no room), inside the window. */
+  function position(el, r, belowOnly) {
+    el.style.left = "0px"; el.style.top = "0px";
+    const b = el.getBoundingClientRect();
+    let left = Math.min(Math.max(8, r.left), window.innerWidth - b.width - 8);
+    let top = r.bottom + 8;
+    if (!belowOnly && top + b.height > window.innerHeight - 8 && r.top - b.height - 8 > 8) top = r.top - b.height - 8;
+    el.style.left = `${left + window.scrollX}px`;
+    el.style.top = `${top + window.scrollY}px`;
+  }
+
+  // --- wiring ------------------------------------------------------------------------------------
+  function init() {
+    for (const id of ["diagram", "popup", "regex", "sentence", "whole", "name", "nameError", "examples", "tryInput", "tryOut", "undo", "redo", "preset", "copy", "more"])
+      els[id] = document.getElementById(`rr-${id}`);
+    els.whole.addEventListener("change", () => change(() => { pattern.whole = els.whole.checked; }));
+    els.name.addEventListener("input", () => change(() => { pattern.name = els.name.value.trim(); }, "name"));
+    els.tryInput.addEventListener("input", renderTry);
+    els.more.addEventListener("click", renderExamples);
+    els.undo.addEventListener("click", () => restore(undo, redo));
+    els.redo.addEventListener("click", () => restore(redo, undo));
+    els.copy.addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText(RR.toRegex(pattern)); els.copy.textContent = "Copied"; }
+      catch (_) { els.copy.textContent = "Select and Ctrl+C"; }
+      setTimeout(() => { els.copy.textContent = "Copy"; }, 1500);
+    });
+    els.preset.append(...Object.keys(RR.presets).map((k) => h("option", { value: k }, k)));
+    els.preset.addEventListener("change", () => {
+      const make = RR.presets[els.preset.value];
+      els.preset.value = "";
+      if (make) { change(() => { pattern = make(); }); select(null); }
+    });
+    document.addEventListener("keydown", (e) => {
+      const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+      if (e.key === "Escape") { closeMenu(); select(null); }
+      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !typing) { e.preventDefault(); restore(e.shiftKey ? redo : undo, e.shiftKey ? undo : redo); }
+      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y" && !typing) { e.preventDefault(); restore(redo, undo); }
+      else if ((e.key === "Delete" || e.key === "Backspace") && selected && !typing) { e.preventDefault(); removeSelected(); }
+    });
+    document.addEventListener("mousedown", (e) => { if (els.menu && !els.menu.contains(e.target)) closeMenu(); });
+    window.addEventListener("resize", placePopup);
+    render();
+    document.body.dataset.ready = "true";
+  }
+
+  RR.ui = { get pattern() { return pattern; }, select, render };
+  document.addEventListener("DOMContentLoaded", init);
+})(window.RR);

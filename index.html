@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Railroad regex builder (experiment)</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="model.js"></script>
+  <script src="diagram.js"></script>
+</head>
+<body>
+  <header class="rr-header">
+    <h1>Railroad regex builder <span class="rr-tag">experiment</span></h1>
+    <p>Build a naming pattern from left to right without writing regex. Click a grey <b>+</b> to add a piece, click a piece to change it.</p>
+    <div class="rr-row">
+      <select id="rr-preset" aria-label="Start from" data-testid="rr-preset"><option value="">Start from…</option></select>
+      <button type="button" id="rr-undo" title="Undo (Ctrl+Z)">↶ Undo</button>
+      <button type="button" id="rr-redo" title="Redo (Ctrl+Y)">↷ Redo</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="rr-canvas" id="rr-diagram" aria-label="Pattern diagram"></section>
+
+    <section class="rr-panel">
+      <div class="rr-card">
+        <h2>In words</h2>
+        <p id="rr-sentence" data-testid="rr-sentence"></p>
+      </div>
+
+      <div class="rr-card">
+        <h2>Regex</h2>
+        <div class="rr-row"><code id="rr-regex" class="rr-regex" data-testid="rr-regex"></code><button type="button" id="rr-copy">Copy</button></div>
+        <label class="rr-check"><input type="checkbox" id="rr-whole" data-testid="rr-whole"> must match the whole value (adds ^ … $)</label>
+        <label class="rr-check">capture name <input type="text" id="rr-name" class="rr-extra" placeholder="e.g. storage_account" spellcheck="false" data-testid="rr-name"></label>
+        <small id="rr-nameError" class="rr-error" hidden>A name is letters, digits and _ and does not start with a digit.</small>
+        <small>In AzureAnon a capture name is the category the match is added to.</small>
+      </div>
+
+      <div class="rr-card">
+        <h2>Examples it matches <button type="button" id="rr-more" class="rr-small">↻ More</button></h2>
+        <ul id="rr-examples" class="rr-examples"></ul>
+      </div>
+
+      <div class="rr-card">
+        <h2>Try your own</h2>
+        <textarea id="rr-tryInput" rows="4" spellcheck="false" placeholder="one value per line" data-testid="rr-try"></textarea>
+        <ul id="rr-tryOut" class="rr-try"></ul>
+      </div>
+    </section>
+  </main>
+
+  <div id="rr-popup" class="rr-popup" role="dialog" aria-label="Edit piece" data-testid="rr-popup" hidden></div>
+</body>
+</html>
