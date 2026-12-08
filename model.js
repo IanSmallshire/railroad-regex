@@ -205,6 +205,117 @@
     return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return ((s >>> 0) % 1e9) / 1e9; };
   };
 
+  // --- a first diagram from examples ---------------------------------------------------------------
+  // Values are cut at separators (anything not a letter or digit). Values with the same separators line up part by
+  // part; a part is fixed text when every value agrees, one of a few options when values repeat, and otherwise a run of
+  // characters of the kinds seen, with the lengths seen. A part whose values all share a letters-then-digits shape (app01,
+  // web02) is split the same way. Values with different separators become options of a choice.
+
+  const MAX_OPTIONS = 6;
+
+  function splitSeparators(v) {
+    const parts = [], seps = [];
+    let cur = "";
+    for (const ch of v) {
+      if (/[A-Za-z0-9]/.test(ch)) cur += ch;
+      else { parts.push(cur); seps.push(ch); cur = ""; }
+    }
+    parts.push(cur);
+    return { parts, seps };
+  }
+
+  /** "app01" -> ["app", "01"]: runs of letters and of digits. */
+  const runs = (v) => v.match(/[A-Za-z]+|[0-9]+/g) || [];
+  const runShape = (v) => runs(v).map((r) => (/[0-9]/.test(r[0]) ? "9" : "a")).join("");
+
+  function charsFor(values) {
+    const all = values.join("");
+    const lengths = values.map((v) => v.length);
+    const n = { lower: /[a-z]/.test(all), upper: /[A-Z]/.test(all), digits: /[0-9]/.test(all),
+      extra: Array.from(new Set(all.replace(/[A-Za-z0-9]/g, ""))).join("") };
+    if (!n.lower && !n.upper && !n.digits && !n.extra) n.lower = true;
+    return RR.make("chars", Object.assign(n, { min: Math.min(...lengths), max: Math.max(...lengths) }));
+  }
+
+  /** One column of aligned values -> one or more pieces. */
+  function inferColumn(values, notes, where, splitRuns) {
+    const distinct = Array.from(new Set(values));
+    if (distinct.length === 1) return distinct[0] ? [RR.make("text", { text: distinct[0] })] : [];
+    const repeats = distinct.length < values.length;
+    if (distinct.length <= MAX_OPTIONS && (repeats || values.length <= 2)) {
+      notes.push(`${where}: ${distinct.length} different values, so one of them`);
+      const options = distinct.filter((d) => d).sort().map((d) => [RR.make("text", { text: d })]);
+      if (distinct.includes("")) options.push([]);
+      return [RR.make("choice", { options })];
+    }
+    if (splitRuns) {
+      const shapes = new Set(values.map(runShape));
+      const shape = values.length ? runShape(values[0]) : "";
+      if (shapes.size === 1 && shape.length > 1 && values.every((v) => runs(v).join("") === v)) {
+        notes.push(`${where}: every value is ${shape.replace(/a/g, "letters ").replace(/9/g, "digits ").trim().replace(/ /g, " then ")}`);
+        const cols = shape.split("").map((_, i) => values.map((v) => runs(v)[i]));
+        return cols.flatMap((col, i) => inferColumn(col, notes, `${where}, run ${i + 1}`, false));
+      }
+    }
+    // a common start or end of 2+ characters stays fixed text: st + prdlake / devlake / tstraw
+    const pre = commonPrefix(values), suf = commonPrefix(values.map((v) => v.slice(pre.length).split("").reverse().join(""))).split("").reverse().join("");
+    const head = pre.length >= 2 ? pre : "", tail = suf.length >= 2 ? suf : "";
+    if (head || tail) {
+      const middle = values.map((v) => v.slice(head.length, v.length - tail.length));
+      notes.push(`${where}: all ${head ? `start with "${head}"` : ""}${head && tail ? " and " : ""}${tail ? `end with "${tail}"` : ""}`);
+      const inner = middle.some((m) => m) ? inferColumn(middle, notes, `${where} (middle)`, false) : [];
+      return [head ? RR.make("text", { text: head }) : null, ...inner, tail ? RR.make("text", { text: tail }) : null].filter(Boolean);
+    }
+    const piece = charsFor(values);
+    notes.push(`${where}: varies, so ${RR.describeNode(piece)}`);
+    return [piece];
+  }
+
+  function commonPrefix(values) {
+    let p = values[0] || "";
+    for (const v of values) while (!v.startsWith(p)) p = p.slice(0, -1);
+    return p;
+  }
+
+  function inferAligned(values, notes, label) {
+    const split = values.map(splitSeparators);
+    const seps = split[0].seps;
+    const items = [];
+    for (let i = 0; i <= seps.length; i++) {
+      items.push(...inferColumn(split.map((x) => x.parts[i]), notes, `${label}part ${i + 1}`, true));
+      if (i < seps.length) {
+        const last = items[items.length - 1];
+        if (last && last.type === "text" && last.min === 1 && last.max === 1) last.text += seps[i]; // "loc" + "-" -> "loc-"
+        else items.push(RR.make("text", { text: seps[i] }));
+      }
+    }
+    return items;
+  }
+
+  /** {pattern, notes} from example values (blank lines ignored). */
+  RR.infer = function (values) {
+    const samples = Array.from(new Set(values.map((v) => v.trim()).filter((v) => v)));
+    const notes = [];
+    if (!samples.length) return { pattern: { whole: true, name: "", items: [] }, notes: ["No values to look at."] };
+    const groups = new Map();
+    for (const v of samples) {
+      const key = splitSeparators(v).seps.join("\u0000");
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(v);
+    }
+    notes.push(`${samples.length} value${samples.length === 1 ? "" : "s"}, ${groups.size} shape${groups.size === 1 ? "" : "s"} (by separators)`);
+    let items;
+    if (groups.size === 1) items = inferAligned(samples, notes, "");
+    else if (groups.size <= MAX_OPTIONS) {
+      const options = Array.from(groups.values()).map((g, i) => inferAligned(g, notes, `shape ${i + 1}, `));
+      items = [RR.make("choice", { options })];
+    } else {
+      notes.push("too many different shapes to line up: one run of the characters seen");
+      items = [charsFor(samples)];
+    }
+    return { pattern: { whole: true, name: "", items }, notes };
+  };
+
   // --- starting points -------------------------------------------------------------------------
   RR.presets = {
     "Your example: loc-abc-wxyz": () => ({ whole: true, name: "", items: [

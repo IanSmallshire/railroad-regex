@@ -155,3 +155,100 @@ def test_pattern_is_kept_after_a_reload(rr):
     rr.reload()
     rr.wait_for_selector("body[data-ready=true]")
     assert regex(rr) == "^loc-(?:abc|def|ghi)-[a-z]{4}$"
+
+
+# --- the selected-piece pane ----------------------------------------------------------------------
+
+def test_the_selected_piece_is_edited_in_a_pane_that_follows_deletes(rr):
+    expect(rr.get_by_test_id("rr-editor-empty")).to_be_visible()
+    add_at(rr, -1, "text")
+    expect(rr.get_by_test_id("rr-text")).to_be_focused()
+    rr.get_by_test_id("rr-text").fill("x")
+    rr.get_by_test_id("rr-delete").click()
+    expect(rr.get_by_test_id("rr-editor-empty")).to_be_visible()      # nothing left over from the deleted piece
+    add_at(rr, -1, "chars")
+    rr.keyboard.press("Escape")
+    rr.locator("[data-testid=rr-node][data-type=chars]").last.click()
+    rr.keyboard.press("Delete")                                       # the piece has focus, not a text box
+    expect(rr.get_by_test_id("rr-editor-empty")).to_be_visible()
+    assert regex(rr) == "^loc-(?:abc|def)-[a-z]{4}$"
+    add_at(rr, -1, "text")
+    rr.keyboard.press("Delete")                                       # in the new, still empty text box
+    expect(rr.get_by_test_id("rr-editor-empty")).to_be_visible()
+    assert regex(rr) == "^loc-(?:abc|def)-[a-z]{4}$"
+
+
+def test_undo_after_selecting_edits_the_restored_piece(rr):
+    rr.locator("[data-testid=rr-node]").filter(has_text="loc").click()
+    rr.get_by_test_id("rr-text").fill("lo")
+    rr.keyboard.press("Escape")
+    rr.keyboard.press("Control+z")
+    rr.locator("[data-testid=rr-node]").filter(has_text="loc").click()
+    rr.get_by_test_id("rr-text").fill("site")
+    assert regex(rr) == "^site-(?:abc|def)-[a-z]{4}$"
+
+
+# --- movable panes ------------------------------------------------------------------------------------
+
+def order(rr):
+    return rr.evaluate("Array.from(document.querySelectorAll('#rr-dock > .rr-pane')).map(p => p.dataset.pane)")
+
+
+def pane(rr, name):
+    return rr.locator(f".rr-pane[data-pane={name}]")
+
+
+def test_panes_move_with_their_buttons_and_stay_moved(rr):
+    first = order(rr)
+    assert first[:2] == ["diagram", "piece"]
+    pane(rr, "try").get_by_test_id("rr-pane-earlier").click()
+    assert order(rr).index("try") == first.index("try") - 1
+    pane(rr, "piece").get_by_test_id("rr-pane-wide").click()
+    expect(pane(rr, "piece")).to_have_attribute("data-wide", "false")
+    rr.reload()
+    rr.wait_for_selector("body[data-ready=true]")
+    assert order(rr).index("try") == first.index("try") - 1
+    expect(pane(rr, "piece")).to_have_attribute("data-wide", "false")
+    rr.get_by_role("button", name="Reset layout").click()
+    assert order(rr) == first
+
+
+def test_panes_move_by_dragging_their_title_bar(rr):
+    pane(rr, "try").get_by_test_id("rr-pane-bar").drag_to(pane(rr, "diagram"), target_position={"x": 40, "y": 10})
+    assert order(rr)[0] == "try"                                      # dropped on the top half: before it
+
+
+# --- from examples ----------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("values, expected", [
+    (["loc-abc-wxyz", "loc-def-abcd", "loc-abc-qrst"], "^loc-(?:abc|def)-[a-z]{4}$"),
+    (["app01-prd", "web02-prd", "db03-dev"], "^[a-z]{2,3}[0-9]{2}-(?:dev|prd)$"),
+    (["stprdlake01", "stdevlake02", "sttstraw03"], "^st[a-z]{6,7}[0-9]{2}$"),
+    (["rg-a", "rg_b_c"], "^(?:rg-a|rg_b_c)$"),
+    (["kv-shop-prd", "kv-shop-dev", "kv-pay-prd", "kv-pay-dev", "kv-hr-tst"], "^kv-(?:hr|pay|shop)-(?:dev|prd|tst)$"),
+])
+def test_infer_from_examples(rr, values, expected):
+    result = call(rr, "RR.infer(args[0])", values)
+    assert call(rr, "RR.toRegex(args[0])", result["pattern"]) == expected
+    for v in values:
+        assert re.fullmatch(expected.strip("^$"), v)
+
+
+def test_build_the_diagram_from_pasted_values(rr):
+    start_empty(rr)
+    rr.get_by_test_id("rr-learn").fill("loc-abc-wxyz\nloc-def-abcd\n\nloc-abc-qrst\n")
+    rr.get_by_test_id("rr-learn-go").click()
+    assert regex(rr) == "^loc-(?:abc|def)-[a-z]{4}$"
+    expect(rr.get_by_test_id("rr-learn-notes")).to_contain_text("3 values, 1 shape")
+    results = rr.get_by_test_id("rr-try-result")
+    expect(results).to_have_count(3)                                 # the values are tried against the new pattern
+    assert {r.get_attribute("class") for r in results.all()} == {"rr-yes"}
+    rr.keyboard.press("Control+z")
+    assert regex(rr) == "^$"
+
+
+def test_drop_a_text_file_of_values(rr):
+    data = rr.evaluate_handle("""() => { const dt = new DataTransfer();
+        dt.items.add(new File(["kv-shop-prd\\nkv-pay-dev\\nkv-pay-prd\\n"], "names.txt", {type: "text/plain"})); return dt; }""")
+    rr.get_by_test_id("rr-learn").dispatch_event("drop", {"dataTransfer": data})
+    expect(rr.get_by_test_id("rr-regex")).to_have_text("^kv-(?:pay|shop)-(?:dev|prd)$")

@@ -1,4 +1,4 @@
-/* Railroad regex builder: the diagram (SVG), the piece editor popup and the output panel. */
+/* Railroad regex builder: the diagram (SVG), the selected-piece pane, the output panes and building from examples. */
 (function (RR) {
   "use strict";
 
@@ -238,7 +238,7 @@
       s("circle", { cx: xe + endW - 8, cy: y, r: 3.5 }), s("text", { x: xe + endW - 8, y: y - 14 }, "end")));
     els.diagram.replaceChildren(svg);
     renderOutput();
-    placePopup();
+    refreshEditor();
   }
 
   function renderOutput() {
@@ -283,7 +283,7 @@
     closeMenu();
     selected = id;
     render();
-    openEditor();
+    openEditor(true);
   }
 
   function insert(list, index, type) {
@@ -372,18 +372,25 @@
     if (kind === "between") fields.push(num(n.min, (v) => change(() => { n.min = v; if (n.max < v) n.max = v; }, `min-${n.id}`), "rr-min"), " and ",
       num(n.max, (v) => change(() => { n.max = Math.max(v, n.min, 1); }, `max-${n.id}`), "rr-max"), " times");
     if (kind === "atleast") fields.push(num(n.min, (v) => change(() => { n.min = v; }, `al-${n.id}`), "rr-min"), " times");
-    return h("div", { class: "rr-field" }, h("label", {}, "How many times"), h("div", { class: "rr-row" }, sel, ...fields));
+    return h("div", { class: "rr-field rr-field-repeat" }, h("label", {}, "How many times"), h("div", { class: "rr-row rr-nowrap" }, sel, ...fields));
   }
 
-  function openEditor() {
+  /** Fill the selected-piece pane. `focus`: put the cursor in its first text box (when a piece has just been picked). */
+  function openEditor(focus) {
     const at = selected && RR.find(pattern.items, selected);
-    if (!at) { els.popup.hidden = true; return; }
+    if (!at) {
+      els.editor.replaceChildren(h("p", { class: "rr-hint", "data-testid": "rr-editor-empty" },
+        "Nothing selected. Click a piece in the diagram to change it, or a grey + to add one."));
+      return;
+    }
     const n = at.node;
     const body = [];
     if (n.type === "text") {
       body.push(h("div", { class: "rr-field" }, h("label", { for: "rr-text" }, "Text"),
         h("input", { id: "rr-text", type: "text", value: n.text, spellcheck: false, autocomplete: "off", "data-testid": "rr-text",
-          placeholder: "e.g. loc", oninput: (e) => change(() => { n.text = e.target.value; }, `text-${n.id}`) }),
+          placeholder: "e.g. loc", oninput: (e) => change(() => { n.text = e.target.value; }, `text-${n.id}`),
+          // Delete in an empty box removes the piece (it was probably added by mistake)
+          onkeydown: (e) => { if (e.key === "Delete" && !e.target.value) { e.preventDefault(); removeSelected(); } } }),
         h("small", {}, "Matched exactly, letter for letter (case matters).")));
     } else if (n.type === "chars") {
       const box = (key, label) => h("label", { class: "rr-check" }, h("input", { type: "checkbox", checked: n[key], "data-testid": `rr-${key}`,
@@ -400,46 +407,46 @@
         h("ol", { class: "rr-options" }, n.options.map((o, i) => h("li", {},
           h("span", {}, RR.describe(o) || "nothing (so it can be left out)"),
           h("button", { type: "button", class: "rr-small", title: "Remove this option", "data-testid": "rr-remove-option",
-            onclick: () => { change(() => n.options.splice(i, 1)); openEditor(); } }, "✕")))),
+            onclick: () => { change(() => n.options.splice(i, 1)); openEditor(false); } }, "✕")))),
         h("div", { class: "rr-row" },
           h("button", { type: "button", class: "rr-small", onclick: () => addOption(n) }, "+ Add option"),
           h("button", { type: "button", class: "rr-small", title: "An empty option means the whole choice can be left out",
-            onclick: () => { change(() => n.options.push([])); openEditor(); } }, "+ Add “nothing”")),
+            onclick: () => { change(() => n.options.push([])); openEditor(false); } }, "+ Add “nothing”")),
         h("small", {}, "Edit an option in the diagram: click its pieces, or its + to add more.")));
     }
     body.push(repeatEditor(n));
     const frag = RR.nodeRegex(n);
     body.push(h("div", { class: "rr-field" }, h("label", {}, "As regex"), h("code", { class: "rr-frag", "data-testid": "rr-fragment" }, frag || "(matches nothing yet)")));
     const titles = { text: "Text", chars: "Characters", any: "Any character", choice: "One of" };
-    els.popup.replaceChildren(
-      h("div", { class: "rr-popup-head" }, h("strong", {}, titles[n.type]),
+    els.editor.replaceChildren(
+      h("div", { class: "rr-editor-head" }, h("strong", { class: `rr-kind rr-kind-${n.type}` }, titles[n.type]),
         h("span", { class: "rr-desc" }, RR.describeNode(n)),
-        h("button", { type: "button", class: "rr-close", title: "Close (Esc)", onclick: () => select(null) }, "×")),
-      ...body,
+        h("button", { type: "button", class: "rr-close", title: "Deselect (Esc)", onclick: () => select(null) }, "×")),
+      h("div", { class: "rr-editor-body" }, ...body),
       h("div", { class: "rr-row rr-actions" },
         h("button", { type: "button", class: "rr-small", title: "Move left", disabled: at.index === 0, onclick: () => move(-1) }, "← Move"),
         h("button", { type: "button", class: "rr-small", title: "Move right", disabled: at.index === at.list.length - 1, onclick: () => move(1) }, "Move →"),
         h("span", { class: "rr-spacer" }),
         h("button", { type: "button", class: "rr-small rr-danger", "data-testid": "rr-delete", onclick: removeSelected }, "Delete")));
-    els.popup.hidden = false;
-    placePopup();
-    const first = els.popup.querySelector("input[type=text]");
-    if (first && !els.popup.contains(document.activeElement)) first.focus();
+    // only a Text piece takes the cursor: for others, keys like Delete should act on the piece
+    const first = n.type === "text" ? els.editor.querySelector("#rr-text") : null;
+    if (focus && first) first.focus();
   }
 
-  function placePopup() {
-    if (els.popup.hidden || !selected) return;
-    const target = els.diagram.querySelector(`[data-id="${selected}"]`);
-    if (!target) { els.popup.hidden = true; return; }
-    // below the diagram, lined up with the piece, so it never hides any of the diagram
-    const r = target.getBoundingClientRect(), area = els.diagram.getBoundingClientRect();
-    position(els.popup, { left: r.left, top: area.top, bottom: area.bottom }, true);
-    // keep the live description up to date while typing
-    const at = RR.find(pattern.items, selected);
-    const desc = els.popup.querySelector(".rr-desc");
-    if (at && desc) desc.textContent = RR.describeNode(at.node);
-    const frag = els.popup.querySelector(".rr-frag");
-    if (at && frag) frag.textContent = RR.nodeRegex(at.node) || "(matches nothing yet)";
+  /** After any change: the pane follows the selection (a deleted piece leaves nothing selected), and its live
+      description and regex follow the piece. */
+  function refreshEditor() {
+    if (!els.editor) return;
+    const at = selected && RR.find(pattern.items, selected);
+    if (!at) {
+      if (selected || !els.editor.querySelector("[data-testid=rr-editor-empty]")) { selected = null; openEditor(false); }
+      return;
+    }
+    if (els.editor.dataset.for !== selected) { els.editor.dataset.for = selected; openEditor(false); }
+    const desc = els.editor.querySelector(".rr-desc");
+    if (desc) desc.textContent = RR.describeNode(at.node);
+    const frag = els.editor.querySelector(".rr-frag");
+    if (frag) frag.textContent = RR.nodeRegex(at.node) || "(matches nothing yet)";
   }
 
   /** Put a floating element under a rectangle (or above it if there is no room), inside the window. */
@@ -453,10 +460,37 @@
     el.style.top = `${top + window.scrollY}px`;
   }
 
+  function learn() {
+    const values = els.learnInput.value.split(/\r?\n/);
+    const { pattern: built, notes } = RR.infer(values);
+    if (!built.items.length) { els.learnNotes.replaceChildren(h("li", {}, notes[0])); return; }
+    change(() => { built.name = pattern.name; pattern = built; });
+    select(null);
+    els.learnNotes.replaceChildren(...notes.map((n) => h("li", {}, n)));
+    // show them against the new pattern
+    els.tryInput.value = values.map((v) => v.trim()).filter((v) => v).join("\n");
+    renderTry();
+  }
+
   // --- wiring ------------------------------------------------------------------------------------
   function init() {
-    for (const id of ["diagram", "popup", "regex", "sentence", "whole", "name", "nameError", "examples", "tryInput", "tryOut", "undo", "redo", "preset", "copy", "more"])
+    for (const id of ["diagram", "editor", "regex", "sentence", "whole", "name", "nameError", "examples", "tryInput", "tryOut", "undo", "redo",
+      "preset", "copy", "more", "learnInput", "learnGo", "learnNotes", "resetLayout"])
       els[id] = document.getElementById(`rr-${id}`);
+    const dock = RR.dock(document.getElementById("rr-dock"));
+    els.resetLayout.addEventListener("click", () => dock.reset());
+    window.addEventListener("rr-layout", () => render()); // the diagram's width may have changed
+    // From examples: paste, type or drop values (or a text file) and build a first diagram
+    els.learnGo.addEventListener("click", learn);
+    els.learnInput.addEventListener("dragover", (e) => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); });
+    els.learnInput.addEventListener("drop", async (e) => {
+      const files = Array.from(e.dataTransfer.files || []);
+      if (!files.length) return; // dropped text: the box takes it itself
+      e.preventDefault();
+      const texts = await Promise.all(files.map((f) => f.text()));
+      els.learnInput.value = (els.learnInput.value ? els.learnInput.value.replace(/\n?$/, "\n") : "") + texts.join("\n");
+      learn();
+    });
     els.whole.addEventListener("change", () => change(() => { pattern.whole = els.whole.checked; }));
     els.name.addEventListener("input", () => change(() => { pattern.name = els.name.value.trim(); }, "name"));
     els.tryInput.addEventListener("input", renderTry);
@@ -482,7 +516,7 @@
       else if ((e.key === "Delete" || e.key === "Backspace") && selected && !typing) { e.preventDefault(); removeSelected(); }
     });
     document.addEventListener("mousedown", (e) => { if (els.menu && !els.menu.contains(e.target)) closeMenu(); });
-    window.addEventListener("resize", placePopup);
+    window.addEventListener("resize", () => render());
     render();
     document.body.dataset.ready = "true";
   }

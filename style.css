@@ -25,12 +25,27 @@ code, .rr-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, mon
 .rr-spacer { flex: 1; }
 
 main { padding: 0 1.2rem 2rem; }
-.rr-canvas { overflow-x: auto; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 0.5rem; min-height: 120px; }
+/* --- the dock: movable panes --- */
+.rr-dock { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 0.8rem; align-items: start; }
+.rr-pane { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 0 0.8rem 0.7rem;
+  display: flex; flex-direction: column; gap: 0.45rem; min-width: 0; position: relative; }
+.rr-pane[data-wide="true"] { grid-column: 1 / -1; }
+.rr-pane-bar { display: flex; align-items: center; gap: 0.35rem; margin: 0 -0.8rem; padding: 0.3rem 0.5rem 0.3rem 0.6rem;
+  border-bottom: 1px solid var(--border); border-radius: 8px 8px 0 0; cursor: grab; user-select: none; background: var(--raised); }
+.rr-pane-bar:active { cursor: grabbing; }
+.rr-pane-bar h2 { flex: 1; margin: 0; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.rr-grip { color: var(--muted); font-size: 0.9rem; }
+.rr-pane-btn { border: none; background: none; color: var(--muted); padding: 0 0.3rem; font-size: 0.75rem; }
+.rr-pane-btn:hover:not(:disabled) { color: var(--fg); }
+.rr-dragging { opacity: 0.45; }
+.rr-drop-before { box-shadow: -4px 0 0 var(--accent); }
+.rr-drop-after { box-shadow: 4px 0 0 var(--accent); }
+.rr-pane[data-wide="true"].rr-drop-before { box-shadow: 0 -4px 0 var(--accent); }
+.rr-pane[data-wide="true"].rr-drop-after { box-shadow: 0 4px 0 var(--accent); }
+.rr-canvas { overflow-x: auto; min-height: 120px; }
 .rr-canvas svg { display: block; }
-.rr-panel { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 0.8rem; margin-top: 0.8rem; }
-.rr-card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 0.6rem 0.8rem; display: flex; flex-direction: column; gap: 0.4rem; }
-.rr-card h2 { margin: 0; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); display: flex; justify-content: space-between; align-items: center; }
-.rr-card p { margin: 0; line-height: 1.5; }
+.rr-notes { margin: 0; padding-left: 1.1rem; color: var(--muted); font-size: 0.85rem; }
+.rr-pane p { margin: 0; line-height: 1.5; }
 .rr-regex { flex: 1; padding: 0.4rem 0.5rem; background: var(--bg); border-radius: 5px; word-break: break-all; }
 .rr-check { display: flex; gap: 0.4rem; align-items: center; }
 .rr-extra { width: 11rem; font-family: ui-monospace, monospace; }
@@ -81,22 +96,29 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
 .rr-add-option:focus { outline: none; }
 
 /* --- popups --- */
-.rr-menu, .rr-popup { position: absolute; z-index: 10; background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35); padding: 0.5rem; }
-.rr-menu { display: flex; flex-direction: column; gap: 0.2rem; width: 18rem; }
+.rr-menu { position: absolute; z-index: 10; background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35); padding: 0.5rem; display: flex; flex-direction: column; gap: 0.2rem; width: 18rem; }
 .rr-menu-title { font-size: 0.75rem; color: var(--muted); padding: 0 0.3rem; }
 .rr-menu button { text-align: left; border: none; background: none; display: flex; flex-direction: column; padding: 0.35rem 0.5rem; }
 .rr-menu button span { font-size: 0.78rem; color: var(--muted); }
 .rr-menu button:hover, .rr-menu button:focus-visible { background: var(--raised); outline: none; }
-.rr-popup { width: 23rem; display: flex; flex-direction: column; gap: 0.55rem; }
-.rr-popup-head { display: flex; gap: 0.5rem; align-items: baseline; }
+/* --- the selected-piece pane: a column when narrow, a toolbar-like row when full width --- */
+.rr-editor { display: flex; flex-direction: column; gap: 0.55rem; }
+.rr-editor-head { display: flex; gap: 0.5rem; align-items: baseline; }
+.rr-kind { padding: 0 0.45rem; border-radius: 4px; border-left: 3px solid var(--choice); }
+.rr-kind-text { border-color: var(--text); } .rr-kind-chars { border-color: var(--chars); } .rr-kind-any { border-color: var(--any); }
+.rr-editor-body { display: flex; flex-direction: column; gap: 0.55rem; }
+.rr-pane[data-wide="true"] .rr-editor-body { flex-direction: row; flex-wrap: wrap; align-items: flex-start; gap: 0.6rem 1.6rem; }
+.rr-pane[data-wide="true"] .rr-editor-body > * { min-width: 14rem; max-width: 26rem; }
 .rr-desc { flex: 1; color: var(--muted); font-size: 0.8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rr-close { border: none; background: none; font-size: 1.1rem; padding: 0 0.3rem; }
 .rr-field { display: flex; flex-direction: column; gap: 0.25rem; }
 .rr-field > label { font-size: 0.78rem; color: var(--muted); }
 .rr-field input[type=text] { font-family: ui-monospace, monospace; }
 .rr-num { width: 4.2rem; }
-.rr-popup select { max-width: 12rem; }
+.rr-nowrap { flex-wrap: nowrap; white-space: nowrap; }
+.rr-pane[data-wide="true"] .rr-editor-body > .rr-field-repeat { max-width: none; }
+.rr-editor select { max-width: 12rem; }
 .rr-hint { margin: 0; color: var(--muted); }
 .rr-frag { padding: 0.25rem 0.4rem; background: var(--bg); border-radius: 4px; }
 .rr-options { margin: 0; padding-left: 1.4rem; }
