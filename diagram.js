@@ -132,8 +132,30 @@
     };
   }
 
+  /** An option with nothing in it (the choice can be left out): a + to fill it and a red × to remove it. */
+  function layoutEmptyOption(choice, list) {
+    const w = GAP * 1.4 + 26;
+    return {
+      w, up: 10, down: 10,
+      render(L, x, y) {
+        line(L, x, y, x + w);
+        plus(L, x + GAP * 0.7, y, list, 0);
+        const remove = () => {
+          const i = choice.options.indexOf(list);
+          if (i >= 0) change(() => choice.options.splice(i, 1));
+        };
+        L.plus.append(s("g", { class: "rr-remove-empty", transform: `translate(${x + w - 13} ${y})`, role: "button", tabindex: "0",
+          "aria-label": "Remove this empty option", "data-testid": "rr-remove-empty",
+          onclick: (e) => { e.stopPropagation(); remove(); },
+          onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); remove(); } } },
+        s("title", {}, "Remove this empty option (then the choice can no longer be left out)"),
+        s("circle", { r: 8 }), s("path", { d: "M-3.5 -3.5L3.5 3.5M3.5 -3.5L-3.5 3.5" })));
+      },
+    };
+  }
+
   function layoutChoice(n) {
-    const branches = n.options.map((o) => layoutSeq(o));
+    const branches = n.options.map((o) => (o.length ? layoutSeq(o) : layoutEmptyOption(n, o)));
     const addW = textWidth("+ option", SANS) + PAD * 2;
     const add = { w: addW, up: 10, down: 10 };
     const W = Math.max(addW, ...branches.map((b) => b.w));

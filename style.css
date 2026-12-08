@@ -89,6 +89,12 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
 .rr-plus:hover circle, .rr-plus:focus-visible circle { stroke: var(--accent); fill: var(--accent); }
 .rr-plus:hover path, .rr-plus:focus-visible path { stroke: #fff; }
 .rr-plus:focus { outline: none; }
+.rr-remove-empty { cursor: pointer; }
+.rr-remove-empty circle { fill: var(--panel); stroke: var(--danger); stroke-width: 1.5; }
+.rr-remove-empty path { stroke: var(--danger); stroke-width: 2; stroke-linecap: round; }
+.rr-remove-empty:hover circle, .rr-remove-empty:focus-visible circle { fill: var(--danger); }
+.rr-remove-empty:hover path, .rr-remove-empty:focus-visible path { stroke: #fff; }
+.rr-remove-empty:focus { outline: none; }
 .rr-add-option { cursor: pointer; }
 .rr-add-option rect { fill: var(--panel); stroke: var(--ghost); stroke-dasharray: 3 3; }
 .rr-add-option text { fill: var(--muted); font-size: 11px; text-anchor: middle; }

@@ -252,3 +252,21 @@ def test_drop_a_text_file_of_values(rr):
         dt.items.add(new File(["kv-shop-prd\\nkv-pay-dev\\nkv-pay-prd\\n"], "names.txt", {type: "text/plain"})); return dt; }""")
     rr.get_by_test_id("rr-learn").dispatch_event("drop", {"dataTransfer": data})
     expect(rr.get_by_test_id("rr-regex")).to_have_text("^kv-(?:pay|shop)-(?:dev|prd)$")
+
+
+def test_an_empty_option_has_a_red_cross_that_removes_it(rr):
+    rr.get_by_test_id("rr-choice").locator(".rr-choice-tab").click()
+    rr.get_by_role("button", name="+ Add “nothing”").click()
+    assert regex(rr) == "^loc-(?:abc|def)?-[a-z]{4}$"
+    expect(rr.get_by_test_id("rr-remove-empty")).to_have_count(1)
+    rr.get_by_test_id("rr-remove-empty").click()
+    assert regex(rr) == "^loc-(?:abc|def)-[a-z]{4}$"
+    expect(rr.get_by_test_id("rr-remove-empty")).to_have_count(0)
+
+
+def test_deleting_the_last_piece_of_an_option_leaves_a_removable_empty_option(rr):
+    rr.locator("[data-testid=rr-node]").filter(has_text="def").click()
+    rr.get_by_test_id("rr-delete").click()
+    assert regex(rr) == "^loc-(?:abc)?-[a-z]{4}$"
+    rr.get_by_test_id("rr-remove-empty").click()
+    assert regex(rr) == "^loc-abc-[a-z]{4}$"

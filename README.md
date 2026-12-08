@@ -21,6 +21,7 @@ Ideas tried out on their own pages before anything goes into the app. Nothing he
   values becomes "one of", and a part that varies becomes characters of the kinds seen with the lengths seen (keeping
   a shared start or end, and splitting letters-then-digits like `app01`). Values with different separators become
   options. The notes under the button say what was found; Undo brings the old diagram back.
+- An empty ("nothing") option in a One of group has a red × on its line to remove it.
 - **Panes** can be moved: drag a title bar onto another pane (before or after it), or use ◀ ▶, and switch a pane
   between full and half width. The layout is kept; **Reset layout** puts it back.
 
