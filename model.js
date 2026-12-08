@@ -1,9 +1,10 @@
 /* Railroad regex builder: the model and everything computed from it (no DOM).
 
    A pattern is a sequence of pieces. Each piece:
-     { id, type: "text" | "choice" | "chars" | "any", min, max (null = no limit), ... }
+     { id, type: "text" | "choice" | "group" | "chars" | "any", min, max (null = no limit), ... }
        text:   { text }                                  exact characters
        choice: { options: [sequence, ...] }              one of several sequences (an empty one = may be left out)
+       group:  { items: sequence }                       several pieces treated as one, e.g. to repeat them together
        chars:  { lower, upper, digits, extra }           one character from these sets, e.g. [a-z0-9_-]
        any:    {}                                        any single character
    The whole pattern: { items: sequence, whole: bool (match the whole value), name: "" (optional capture name) } */
@@ -18,6 +19,7 @@
     const base = { id: RR.newId(), type, min: 1, max: 1 };
     if (type === "text") base.text = "";
     if (type === "choice") base.options = [[RR.make("text")], [RR.make("text")]];
+    if (type === "group") base.items = [];
     if (type === "chars") Object.assign(base, { lower: true, upper: false, digits: false, extra: "" });
     return Object.assign(base, fields || {});
   };
@@ -26,6 +28,7 @@
     for (const n of items) {
       fn(n);
       if (n.type === "choice") n.options.forEach((o) => walk(o, fn));
+      if (n.type === "group") walk(n.items, fn);
     }
   }
   RR.walk = walk;
@@ -36,6 +39,7 @@
       const n = items[i];
       if (n.id === id) return { node: n, list: items, index: i };
       if (n.type === "choice") for (const o of n.options) { const r = RR.find(o, id); if (r) return r; }
+      if (n.type === "group") { const r = RR.find(n.items, id); if (r) return r; }
     }
     return null;
   };
@@ -76,6 +80,7 @@
     }
     if (n.type === "chars") return { re: charClass(n), atomic: true };
     if (n.type === "any") return { re: ".", atomic: true };
+    if (n.type === "group") { const re = RR.toRegexBody(n.items); return { re, atomic: ATOMIC.test(re) }; }
     const alts = n.options.map(RR.toRegexBody);
     const filled = alts.filter((a) => a !== "");
     if (!filled.length) return { re: "", atomic: true };
@@ -139,13 +144,16 @@
       const names = setNames(n);
       const single = min === 1 && max === 1;
       what = names.length ? (single ? "one of " : "") + names.join(" or ") : "(no characters chosen)";
+    } else if (n.type === "group") {
+      const inner = RR.describe(n.items);
+      what = !n.items.length ? "(an empty group)" : n.items.length === 1 ? inner : `(${inner})`;
     } else {
       const alts = n.options.map((o) => RR.describe(o)).filter((d) => d);
       what = alts.length ? `one of ${alts.join(" or ")}` : "(no options yet)";
     }
     if (!count) return what;
     if (count === "optionally") return `optionally ${what}`;
-    if (n.type === "text" || n.type === "choice") return `${what} ${count === "any number of" ? "any number of times" : count + " times"}`;
+    if (n.type === "text" || n.type === "choice" || n.type === "group") return `${what} ${count === "any number of" ? "any number of times" : count + " times"}`;
     return `${count} ${what}`;
   };
 
@@ -183,6 +191,7 @@
       if (n.type === "text") out += n.text || "";
       else if (n.type === "any") out += ANY_POOL[Math.floor(rand() * ANY_POOL.length)];
       else if (n.type === "chars") { const p = pool(n); if (p) out += p[Math.floor(rand() * p.length)]; }
+      else if (n.type === "group") out += genItems(n.items, rand);
       else {
         const filled = n.options.filter((o) => RR.toRegexBody(o) !== "");
         if (filled.length) out += genItems(filled[Math.floor(rand() * filled.length)], rand);

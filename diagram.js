@@ -36,6 +36,8 @@
   // --- state -------------------------------------------------------------------------------------
   let pattern = load();
   let selected = null;           // id of the piece being edited
+  let range = [];                // ids of a run of pieces picked with Shift+click (2 or more), for grouping
+  const isSelected = (id) => id === selected || range.includes(id);
   const undo = [], redo = [];
   let lastKey = null, lastAt = 0;
 
@@ -63,6 +65,7 @@
     pattern = JSON.parse(from.pop());
     lastKey = null;
     if (selected && !RR.find(pattern.items, selected)) selected = null;
+    range = [];
     save();
     render();
     openEditor();
@@ -120,9 +123,9 @@
     return {
       w, up: BOX_H / 2, down: BOX_H / 2,
       render(L, x, y) {
-        const cls = `rr-node rr-${n.type}${n.id === selected ? " rr-selected" : ""}${n.type === "text" && !n.text ? " rr-empty" : ""}`;
+        const cls = `rr-node rr-${n.type}${isSelected(n.id) ? " rr-selected" : ""}${n.type === "text" && !n.text ? " rr-empty" : ""}`;
         const g = s("g", { class: cls, "data-id": n.id, "data-testid": "rr-node", "data-type": n.type, role: "button", tabindex: "0",
-          onclick: (e) => { e.stopPropagation(); select(n.id); },
+          onclick: (e) => { e.stopPropagation(); select(n.id, e.shiftKey); },
           onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); select(n.id); } } },
         s("title", {}, RR.describeNode(n)),
         s("rect", { x, y: y - BOX_H / 2, width: w, height: BOX_H, rx: n.type === "text" ? BOX_H / 2 : 5 }),
@@ -169,9 +172,9 @@
     return {
       w, up, down,
       render(L, x, y) {
-        const sel = n.id === selected ? " rr-selected" : "";
+        const sel = isSelected(n.id) ? " rr-selected" : "";
         const frame = s("g", { class: `rr-choice${sel}`, "data-id": n.id, "data-testid": "rr-choice", role: "button", tabindex: "0",
-          onclick: (e) => { e.stopPropagation(); select(n.id); },
+          onclick: (e) => { e.stopPropagation(); select(n.id, e.shiftKey); },
           onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); select(n.id); } } },
         s("rect", { x: x + ARC - 4, y: y - up + 2, width: w - 2 * ARC + 8, height: up + down - 2, rx: 8, class: "rr-choice-frame" }),
         s("text", { x: x + ARC + 4, y: y - up + 13, class: "rr-choice-tab" }, "one of ▾"));
@@ -205,8 +208,29 @@
     return `${min}–${max} times`;
   }
 
+  /** A group: its pieces on one track inside a frame, so the frame can be made optional or repeated as one. */
+  function layoutGroup(n) {
+    const seq = layoutSeq(n.items);
+    const w = seq.w + ARC * 2, up = seq.up + 18, down = seq.down + 6;
+    return {
+      w, up, down,
+      render(L, x, y) {
+        const frame = s("g", { class: `rr-choice rr-group${isSelected(n.id) ? " rr-selected" : ""}`, "data-id": n.id, "data-testid": "rr-group",
+          role: "button", tabindex: "0",
+          onclick: (e) => { e.stopPropagation(); select(n.id, e.shiftKey); },
+          onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); select(n.id); } } },
+        s("rect", { x: x + 2, y: y - up + 2, width: w - 4, height: up + down - 2, rx: 8, class: "rr-choice-frame" }),
+        s("text", { x: x + 8, y: y - up + 13, class: "rr-choice-tab" }, "group ▾"));
+        L.frames.append(frame);
+        line(L, x, y, x + ARC);
+        seq.render(L, x + ARC, y);
+        line(L, x + ARC + seq.w, y, x + w);
+      },
+    };
+  }
+
   function layoutNode(n) {
-    const inner = n.type === "choice" ? layoutChoice(n) : layoutBox(n);
+    const inner = n.type === "choice" ? layoutChoice(n) : n.type === "group" ? layoutGroup(n) : layoutBox(n);
     const optional = n.min === 0;
     const loops = n.max === null || n.max > 1;
     const side = optional || loops ? ARC * 2 : 0;
@@ -301,11 +325,60 @@
   }
 
   // --- editing -----------------------------------------------------------------------------------
-  function select(id) {
+  /** Select a piece. With `extend` (Shift+click), select the run of pieces from the selected one to this one instead,
+      if they are in the same sequence. */
+  function select(id, extend) {
     closeMenu();
+    if (extend && selected && id && id !== selected) {
+      const a = RR.find(pattern.items, selected), b = RR.find(pattern.items, id);
+      if (a && b && a.list === b.list) {
+        const lo = Math.min(a.index, b.index), hi = Math.max(a.index, b.index);
+        range = a.list.slice(lo, hi + 1).map((n) => n.id);
+        render();
+        openEditor(false);
+        return;
+      }
+    }
+    range = [];
     selected = id;
     render();
     openEditor(true);
+  }
+
+  /** {list, index, count, nodes} for the Shift+click run, or null. */
+  function rangeAt() {
+    if (range.length < 2) return null;
+    const first = RR.find(pattern.items, range[0]);
+    if (!first) return null;
+    const nodes = range.map((id) => RR.find(pattern.items, id));
+    if (nodes.some((x) => !x || x.list !== first.list)) return null;
+    const index = Math.min(...nodes.map((x) => x.index));
+    return { list: first.list, index, count: nodes.length, nodes: first.list.slice(index, index + nodes.length) };
+  }
+
+  /** Wrap the selected run (or the one selected piece) in a group. */
+  function groupSelection() {
+    const r = rangeAt();
+    const at = r ? null : RR.find(pattern.items, selected);
+    if (!r && !at) return;
+    const list = r ? r.list : at.list, index = r ? r.index : at.index, count = r ? r.count : 1;
+    const group = RR.make("group", { items: list.slice(index, index + count) });
+    change(() => list.splice(index, count, group));
+    select(group.id);
+  }
+
+  function ungroup() {
+    const at = RR.find(pattern.items, selected);
+    if (!at || at.node.type !== "group") return;
+    change(() => at.list.splice(at.index, 1, ...at.node.items));
+    select(null);
+  }
+
+  function removeRange() {
+    const r = rangeAt();
+    if (!r) return;
+    change(() => r.list.splice(r.index, r.count));
+    select(null);
   }
 
   function insert(list, index, type) {
@@ -322,6 +395,7 @@
   }
 
   function removeSelected() {
+    if (rangeAt()) { removeRange(); return; }
     const at = selected && RR.find(pattern.items, selected);
     if (!at) return;
     change(() => at.list.splice(at.index, 1));
@@ -342,6 +416,7 @@
     ["choice", "One of…", "choose between options, e.g. abc or def"],
     ["chars", "Characters", "letters or digits from a set, e.g. 4 lowercase letters"],
     ["any", "Any character", "anything at all, e.g. 1–3 of any character"],
+    ["group", "Group", "pieces that repeat or can be left out together, e.g. -01 -02"],
   ];
 
   function openInsertMenu(list, index, anchor) {
@@ -399,6 +474,22 @@
 
   /** Fill the selected-piece pane. `focus`: put the cursor in its first text box (when a piece has just been picked). */
   function openEditor(focus) {
+    const r = rangeAt();
+    if (r) {
+      els.editor.dataset.for = `range:${range.join(",")}`;
+      els.editor.replaceChildren(
+        h("div", { class: "rr-editor-head" }, h("strong", { class: "rr-kind rr-kind-group" }, `${r.count} pieces`),
+          h("span", { class: "rr-desc" }, RR.describe(r.nodes)),
+          h("button", { type: "button", class: "rr-close", title: "Deselect (Esc)", onclick: () => select(null) }, "×")),
+        h("div", { class: "rr-editor-body" },
+          h("p", { class: "rr-hint" }, "Group them to make them optional or repeat them together. Shift+click another piece to change the run."),
+          h("div", { class: "rr-field" }, h("label", {}, "As regex"), h("code", { class: "rr-frag" }, RR.toRegexBody(r.nodes) || "(nothing)"))),
+        h("div", { class: "rr-row rr-actions" },
+          h("button", { type: "button", class: "rr-small", "data-testid": "rr-group-them", onclick: groupSelection }, "Group them"),
+          h("span", { class: "rr-spacer" }),
+          h("button", { type: "button", class: "rr-small rr-danger", "data-testid": "rr-delete", onclick: removeRange }, "Delete them")));
+      return;
+    }
     const at = selected && RR.find(pattern.items, selected);
     if (!at) {
       els.editor.replaceChildren(h("p", { class: "rr-hint", "data-testid": "rr-editor-empty" },
@@ -424,6 +515,10 @@
         h("small", {}, "Each position is one of these characters.")));
     } else if (n.type === "any") {
       body.push(h("p", { class: "rr-hint" }, "Any single character: letters, digits, symbols or spaces."));
+    } else if (n.type === "group") {
+      body.push(h("p", { class: "rr-hint" }, n.items.length
+        ? `${n.items.length} piece${n.items.length === 1 ? "" : "s"} matched one after another, as one unit: make the group optional or repeat it below. Use its + points in the diagram to add more.`
+        : "An empty group: use its + in the diagram to add pieces to it."));
     } else {
       body.push(h("div", { class: "rr-field" }, h("label", {}, "Options"),
         h("ol", { class: "rr-options" }, n.options.map((o, i) => h("li", {},
@@ -439,7 +534,7 @@
     body.push(repeatEditor(n));
     const frag = RR.nodeRegex(n);
     body.push(h("div", { class: "rr-field" }, h("label", {}, "As regex"), h("code", { class: "rr-frag", "data-testid": "rr-fragment" }, frag || "(matches nothing yet)")));
-    const titles = { text: "Text", chars: "Characters", any: "Any character", choice: "One of" };
+    const titles = { text: "Text", chars: "Characters", any: "Any character", choice: "One of", group: "Group" };
     els.editor.replaceChildren(
       h("div", { class: "rr-editor-head" }, h("strong", { class: `rr-kind rr-kind-${n.type}` }, titles[n.type]),
         h("span", { class: "rr-desc" }, RR.describeNode(n)),
@@ -448,6 +543,9 @@
       h("div", { class: "rr-row rr-actions" },
         h("button", { type: "button", class: "rr-small", title: "Move left", disabled: at.index === 0, onclick: () => move(-1) }, "← Move"),
         h("button", { type: "button", class: "rr-small", title: "Move right", disabled: at.index === at.list.length - 1, onclick: () => move(1) }, "Move →"),
+        n.type === "group"
+          ? h("button", { type: "button", class: "rr-small", "data-testid": "rr-ungroup", title: "Put its pieces back in line", onclick: ungroup }, "Ungroup")
+          : h("button", { type: "button", class: "rr-small", "data-testid": "rr-group-them", title: "Put this piece in a group (Shift+click another piece to group several)", onclick: groupSelection }, "Put in a group"),
         h("span", { class: "rr-spacer" }),
         h("button", { type: "button", class: "rr-small rr-danger", "data-testid": "rr-delete", onclick: removeSelected }, "Delete")));
     // only a Text piece takes the cursor: for others, keys like Delete should act on the piece
@@ -459,6 +557,10 @@
       description and regex follow the piece. */
   function refreshEditor() {
     if (!els.editor) return;
+    if (range.length) {
+      if (rangeAt()) { if (els.editor.dataset.for !== `range:${range.join(",")}`) openEditor(false); return; }
+      range = []; // pieces of the run have gone
+    }
     const at = selected && RR.find(pattern.items, selected);
     if (!at) {
       if (selected || !els.editor.querySelector("[data-testid=rr-editor-empty]")) { selected = null; openEditor(false); }

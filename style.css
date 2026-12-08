@@ -1,7 +1,7 @@
 :root {
   --bg: #1e1f22; --panel: #2b2d30; --raised: #393b40; --fg: #dfe1e5; --muted: #9da0a8; --border: #43454a;
   --track: #8c8f96; --ghost: #5a5d63; --accent: #3574f0;
-  --text: #3574f0; --chars: #3fb950; --any: #d29922; --choice: #a371f7; --danger: #e5534b;
+  --text: #3574f0; --chars: #3fb950; --any: #d29922; --choice: #a371f7; --group: #2aacb8; --danger: #e5534b;
   --fill: 0.16;
   color-scheme: dark;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px;
@@ -83,6 +83,8 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
 .rr-choice-frame { fill: color-mix(in srgb, var(--choice) 6%, transparent); stroke: var(--choice); stroke-opacity: 0.55; stroke-dasharray: 3 3; cursor: pointer; }
 .rr-choice.rr-selected .rr-choice-frame { stroke-opacity: 1; stroke-dasharray: none; stroke-width: 2; }
 .rr-choice:focus { outline: none; }
+.rr-group .rr-choice-frame { fill: color-mix(in srgb, var(--group) 6%, transparent); stroke: var(--group); }
+.rr-group .rr-choice-tab { fill: var(--group); }
 .rr-plus { cursor: pointer; }
 .rr-plus circle { fill: var(--panel); stroke: var(--ghost); stroke-width: 1.5; }
 .rr-plus path { stroke: var(--ghost); stroke-width: 1.8; }
@@ -112,7 +114,7 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
 .rr-editor { display: flex; flex-direction: column; gap: 0.55rem; }
 .rr-editor-head { display: flex; gap: 0.5rem; align-items: baseline; }
 .rr-kind { padding: 0 0.45rem; border-radius: 4px; border-left: 3px solid var(--choice); }
-.rr-kind-text { border-color: var(--text); } .rr-kind-chars { border-color: var(--chars); } .rr-kind-any { border-color: var(--any); }
+.rr-kind-text { border-color: var(--text); } .rr-kind-chars { border-color: var(--chars); } .rr-kind-any { border-color: var(--any); } .rr-kind-group { border-color: var(--group); }
 .rr-editor-body { display: flex; flex-direction: column; gap: 0.55rem; }
 .rr-pane[data-wide="true"] .rr-editor-body { flex-direction: row; flex-wrap: wrap; align-items: flex-start; gap: 0.6rem 1.6rem; }
 .rr-pane[data-wide="true"] .rr-editor-body > * { min-width: 14rem; max-width: 26rem; }
@@ -124,7 +126,7 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
 .rr-num { width: 4.2rem; }
 .rr-nowrap { flex-wrap: nowrap; white-space: nowrap; }
 .rr-pane[data-wide="true"] .rr-editor-body > .rr-field-repeat { max-width: none; }
-.rr-editor select { max-width: 12rem; }
+.rr-editor select { max-width: 15rem; }
 .rr-hint { margin: 0; color: var(--muted); }
 .rr-frag { padding: 0.25rem 0.4rem; background: var(--bg); border-radius: 4px; }
 .rr-options { margin: 0; padding-left: 1.4rem; }

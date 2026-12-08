@@ -22,6 +22,10 @@ Ideas tried out on their own pages before anything goes into the app. Nothing he
   a shared start or end, and splitting letters-then-digits like `app01`). Values with different separators become
   options. The notes under the button say what was found; Undo brings the old diagram back.
 - An empty ("nothing") option in a One of group has a red × on its line to remove it.
+- **Groups** treat several pieces as one, so they can be made optional or repeated together (e.g. `(?:-[0-9]{2})?`).
+  Shift+click a second piece to select the run between them (on the same track), then **Group them**; or use
+  **Put in a group** on one piece, or add an empty **Group** from a **+**. A group is drawn in a teal frame with its own
+  **+** points; **Ungroup** puts its pieces back in line.
 - **Panes** can be moved: drag a title bar onto another pane (before or after it), or use ◀ ▶, and switch a pane
   between full and half width. The layout is kept; **Reset layout** puts it back.
 

@@ -270,3 +270,69 @@ def test_deleting_the_last_piece_of_an_option_leaves_a_removable_empty_option(rr
     assert regex(rr) == "^loc-(?:abc)?-[a-z]{4}$"
     rr.get_by_test_id("rr-remove-empty").click()
     assert regex(rr) == "^loc-abc-[a-z]{4}$"
+
+
+# --- groups ------------------------------------------------------------------------------------------
+
+def node(rr, text):
+    """Pieces whose visible label is exactly `text` (the hover title is not counted)."""
+    return rr.locator("[data-testid=rr-node]").filter(has=rr.locator("text", has_text=re.compile(f"^{re.escape(text)}$")))
+
+
+def test_group_model(rr):
+    g = {"type": "group", "min": 0, "max": 1, "items": [
+        {"type": "text", "text": "-", "min": 1, "max": 1},
+        {"type": "chars", "lower": False, "upper": False, "digits": True, "extra": "", "min": 2, "max": 2}]}
+    assert call(rr, "RR.nodeRegex(args[0])", g) == "(?:-[0-9]{2})?"
+    assert call(rr, "RR.describeNode(args[0])", g) == 'optionally ("-", then 2 digits)'
+    g["min"], g["max"] = 1, 1
+    assert call(rr, "RR.nodeRegex(args[0])", g) == "-[0-9]{2}"      # once: no brackets needed
+    one = {"type": "group", "min": 1, "max": 3, "items": [{"type": "text", "text": "x", "min": 1, "max": 1}]}
+    assert call(rr, "RR.nodeRegex(args[0])", one) == "x{1,3}"
+
+
+def test_shift_click_a_run_and_group_it(rr):
+    # loc - (abc|def) - [a-z]{4}: group the last "-" with the letters and make the group optional
+    dashes = node(rr, "-")
+    dashes.nth(1).click()
+    rr.locator("[data-testid=rr-node][data-type=chars]").click(modifiers=["Shift"])
+    expect(rr.get_by_test_id("rr-editor")).to_contain_text("2 pieces")
+    rr.get_by_test_id("rr-group-them").click()
+    expect(rr.get_by_test_id("rr-group")).to_have_count(1)
+    rr.get_by_test_id("rr-repeat-kind").select_option("optional")
+    assert regex(rr) == "^loc-(?:abc|def)(?:-[a-z]{4})?$"
+    for e in rr.get_by_test_id("rr-example").all_inner_texts():
+        assert re.fullmatch(r"loc-(abc|def)(-[a-z]{4})?", e), e
+    rr.get_by_test_id("rr-ungroup").click()
+    assert regex(rr) == "^loc-(?:abc|def)-[a-z]{4}$"
+
+
+def test_put_one_piece_in_a_group_then_add_to_it(rr):
+    rr.locator("[data-testid=rr-node][data-type=chars]").click()
+    rr.get_by_test_id("rr-group-them").click()
+    group = rr.get_by_test_id("rr-group")
+    expect(group).to_have_count(1)
+    # the group's own + points add inside it: the last + inside the group is the one before the group's end
+    plus_in_group = rr.evaluate("""() => { const g = document.querySelector('[data-testid=rr-group] rect').getBoundingClientRect();
+        return Array.from(document.querySelectorAll('[data-testid=rr-plus]')).map((p, i) => [i, p.getBoundingClientRect()])
+          .filter(([, r]) => r.left > g.left && r.right < g.right).map(([i]) => i); }""")
+    add_at(rr, plus_in_group[-1], "text")
+    rr.get_by_test_id("rr-text").fill("01")
+    rr.keyboard.press("Escape")
+    rr.get_by_test_id("rr-group").locator(".rr-choice-tab").click()
+    rr.get_by_test_id("rr-repeat-kind").select_option("atleast")
+    assert regex(rr) == "^loc-(?:abc|def)-(?:[a-z]{4}01)+$"
+
+
+def test_delete_a_run(rr):
+    node(rr, "loc").click()
+    node(rr, "-").first.click(modifiers=["Shift"])
+    rr.keyboard.press("Delete")
+    assert regex(rr) == "^(?:abc|def)-[a-z]{4}$"
+
+
+def test_insert_an_empty_group(rr):
+    start_empty(rr)
+    add_at(rr, 0, "group")
+    expect(rr.get_by_test_id("rr-group")).to_have_count(1)
+    expect(rr.get_by_test_id("rr-editor")).to_contain_text("An empty group")
