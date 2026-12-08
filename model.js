@@ -215,27 +215,25 @@
   };
 
   // --- a first diagram from examples ---------------------------------------------------------------
-  // Values are cut at separators (anything not a letter or digit). Values with the same separators line up part by
-  // part; a part is fixed text when every value agrees, one of a few options when values repeat, and otherwise a run of
-  // characters of the kinds seen, with the lengths seen. A part whose values all share a letters-then-digits shape (app01,
-  // web02) is split the same way. Values with different separators become options of a choice.
+  // Each value is cut into runs of letters, runs of digits and the delimiters between them (anything else).
+  // Values with the same runs (by kind) line up run by run, whatever their delimiters: so a delimiter that some values
+  // leave out becomes an optional piece instead of a second copy of the whole pattern. A run is fixed text when every
+  // value agrees, one of a few options when values repeat, and otherwise characters of the kinds seen (keeping any
+  // character that is in the same place in every value, and a shared start or end). Values whose runs differ become
+  // options of a choice.
 
   const MAX_OPTIONS = 6;
 
-  function splitSeparators(v) {
-    const parts = [], seps = [];
-    let cur = "";
-    for (const ch of v) {
-      if (/[A-Za-z0-9]/.test(ch)) cur += ch;
-      else { parts.push(cur); seps.push(ch); cur = ""; }
-    }
-    parts.push(cur);
-    return { parts, seps };
-  }
+  const kindOf = (run) => (/[0-9]/.test(run[0]) ? "9" : "a");
 
-  /** "app01" -> ["app", "01"]: runs of letters and of digits. */
-  const runs = (v) => v.match(/[A-Za-z]+|[0-9]+/g) || [];
-  const runShape = (v) => runs(v).map((r) => (/[0-9]/.test(r[0]) ? "9" : "a")).join("");
+  /** "web-a10npd" -> { runs: ["web", "a", "10", "npd"], gaps: ["", "-", "", "", ""] }: gaps[i] comes before runs[i]. */
+  function cut(v) {
+    const runs = [], gaps = [""];
+    for (const t of v.match(/[A-Za-z]+|[0-9]+|[^A-Za-z0-9]+/g) || []) {
+      if (/[A-Za-z0-9]/.test(t[0])) { runs.push(t); gaps.push(""); } else gaps[gaps.length - 1] += t;
+    }
+    return { runs, gaps };
+  }
 
   function charsFor(values) {
     const all = values.join("");
@@ -246,33 +244,49 @@
     return RR.make("chars", Object.assign(n, { min: Math.min(...lengths), max: Math.max(...lengths) }));
   }
 
-  /** One column of aligned values -> one or more pieces. */
-  function inferColumn(values, notes, where, splitRuns) {
+  function commonPrefix(values) {
+    let p = values[0] || "";
+    for (const v of values) while (!v.startsWith(p)) p = p.slice(0, -1);
+    return p;
+  }
+
+  /** Values of one length with some characters the same in the same place in all of them: those stay as text. */
+  function byPosition(values) {
+    const len = values[0].length;
+    if (!values.every((v) => v.length === len)) return null;
+    const fixed = Array.from({ length: len }, (_, i) => values.every((v) => v[i] === values[0][i]));
+    if (!fixed.some(Boolean)) return null;
+    const pieces = [];
+    for (let i = 0; i < len;) {
+      let j = i;
+      while (j < len && fixed[j] === fixed[i]) j++;
+      pieces.push(fixed[i] ? RR.make("text", { text: values[0].slice(i, j) }) : charsFor(values.map((v) => v.slice(i, j))));
+      i = j;
+    }
+    return pieces;
+  }
+
+  /** One column of lined-up values -> pieces. */
+  function inferColumn(values, notes, where) {
     const distinct = Array.from(new Set(values));
     if (distinct.length === 1) return distinct[0] ? [RR.make("text", { text: distinct[0] })] : [];
-    const repeats = distinct.length < values.length;
-    if (distinct.length <= MAX_OPTIONS && (repeats || values.length <= 2)) {
-      notes.push(`${where}: ${distinct.length} different values, so one of them`);
-      const options = distinct.filter((d) => d).sort().map((d) => [RR.make("text", { text: d })]);
-      if (distinct.includes("")) options.push([]);
-      return [RR.make("choice", { options })];
+    if (distinct.length <= MAX_OPTIONS && (distinct.length < values.length || values.length <= 2)) {
+      notes.push(`${where}: ${distinct.length} different values (${distinct.slice().sort().join(", ")}), so one of them`);
+      return [RR.make("choice", { options: distinct.slice().sort().map((d) => [RR.make("text", { text: d })]) })];
     }
-    if (splitRuns) {
-      const shapes = new Set(values.map(runShape));
-      const shape = values.length ? runShape(values[0]) : "";
-      if (shapes.size === 1 && shape.length > 1 && values.every((v) => runs(v).join("") === v)) {
-        notes.push(`${where}: every value is ${shape.replace(/a/g, "letters ").replace(/9/g, "digits ").trim().replace(/ /g, " then ")}`);
-        const cols = shape.split("").map((_, i) => values.map((v) => runs(v)[i]));
-        return cols.flatMap((col, i) => inferColumn(col, notes, `${where}, run ${i + 1}`, false));
-      }
+    const placed = byPosition(values);
+    if (placed) {
+      const kept = placed.filter((x) => x.type === "text").map((x) => `"${x.text}"`).join(", ");
+      notes.push(`${where}: ${kept} in the same place in every value; the rest varies`);
+      return placed;
     }
-    // a common start or end of 2+ characters stays fixed text: st + prdlake / devlake / tstraw
-    const pre = commonPrefix(values), suf = commonPrefix(values.map((v) => v.slice(pre.length).split("").reverse().join(""))).split("").reverse().join("");
+    const pre = commonPrefix(values);
+    const suf = commonPrefix(values.map((v) => Array.from(v.slice(pre.length)).reverse().join(""))).split("").reverse().join("");
     const head = pre.length >= 2 ? pre : "", tail = suf.length >= 2 ? suf : "";
     if (head || tail) {
       const middle = values.map((v) => v.slice(head.length, v.length - tail.length));
       notes.push(`${where}: all ${head ? `start with "${head}"` : ""}${head && tail ? " and " : ""}${tail ? `end with "${tail}"` : ""}`);
-      const inner = middle.some((m) => m) ? inferColumn(middle, notes, `${where} (middle)`, false) : [];
+      const inner = middle.some((m) => m) ? inferColumn(middle, notes, `${where} (middle)`) : [];
       return [head ? RR.make("text", { text: head }) : null, ...inner, tail ? RR.make("text", { text: tail }) : null].filter(Boolean);
     }
     const piece = charsFor(values);
@@ -280,49 +294,103 @@
     return [piece];
   }
 
-  function commonPrefix(values) {
-    let p = values[0] || "";
-    for (const v of values) while (!v.startsWith(p)) p = p.slice(0, -1);
-    return p;
-  }
-
-  function inferAligned(values, notes, label) {
-    const split = values.map(splitSeparators);
-    const seps = split[0].seps;
-    const items = [];
-    for (let i = 0; i <= seps.length; i++) {
-      items.push(...inferColumn(split.map((x) => x.parts[i]), notes, `${label}part ${i + 1}`, true));
-      if (i < seps.length) {
-        const last = items[items.length - 1];
-        if (last && last.type === "text" && last.min === 1 && last.max === 1) last.text += seps[i]; // "loc" + "-" -> "loc-"
-        else items.push(RR.make("text", { text: seps[i] }));
-      }
+  /** The delimiter between two runs: always the same (text), sometimes missing (optional), or one of several. */
+  function inferGap(values, record) {
+    const distinct = Array.from(new Set(values));
+    if (distinct.length === 1) {
+      if (!distinct[0]) return [];
+      record(distinct[0], "mandatory");
+      return [RR.make("text", { text: distinct[0] })];
     }
-    return items;
+    const filled = distinct.filter((d) => d).sort();
+    const missing = distinct.includes("");
+    filled.forEach((d) => record(d, missing ? "optional" : "one of"));
+    if (filled.length === 1) return [RR.make("text", { text: filled[0], min: 0, max: 1 })];
+    return [RR.make("choice", { options: filled.map((d) => [RR.make("text", { text: d })]).concat(missing ? [[]] : []) })];
   }
 
-  /** {pattern, notes} from example values (blank lines ignored). */
+  /** Adjacent plain text pieces become one: "web" "-" "a" -> "web-a". */
+  function mergeTexts(items) {
+    const out = [];
+    for (const n of items) {
+      const last = out[out.length - 1];
+      const plain = (x) => x && x.type === "text" && x.min === 1 && x.max === 1;
+      if (plain(n) && plain(last)) last.text += n.text; else out.push(n);
+    }
+    return out;
+  }
+
+  /** Runs never separated by a delimiter (a10, t9r4) that repeat as a whole are one part: one of a few codes,
+      rather than one of a few letters, then one of a few digits … */
+  function blocks(cuts) {
+    const count = cuts[0].runs.length;
+    const out = [];
+    for (let i = 0; i < count;) {
+      let j = i + 1;
+      while (j < count && cuts.every((c) => c.gaps[j] === "")) j++;
+      const joined = cuts.map((c) => c.runs.slice(i, j).join(""));
+      const distinct = new Set(joined).size;
+      if (j - i > 1 && distinct <= MAX_OPTIONS && distinct < joined.length) { out.push([i, j]); i = j; }
+      else { out.push([i, i + 1]); i++; }
+    }
+    return out;
+  }
+
+  function inferLinedUp(values, notes, label, delimiters) {
+    const cuts = values.map(cut);
+    const count = cuts[0].runs.length;
+    const items = [];
+    const parts = blocks(cuts);
+    parts.forEach(([from, to], k) => {
+      const where = k > 0 ? `after "${cuts[0].runs.slice(parts[k - 1][0], parts[k - 1][1]).join("")}"` : "at the start";
+      items.push(...inferGap(cuts.map((c) => c.gaps[from]), (sep, how) => note(sep, how, where)));
+      items.push(...inferColumn(cuts.map((c) => c.runs.slice(from, to).join("")), notes, `${label}part ${k + 1}`));
+    });
+    items.push(...inferGap(cuts.map((c) => c.gaps[count]), (sep, how) => note(sep, how, "at the end")));
+    return mergeTexts(items);
+
+    function note(sep, how, where) {
+      if (!delimiters.has(sep)) delimiters.set(sep, { mandatory: [], optional: [], "one of": [] });
+      delimiters.get(sep)[how].push(where);
+    }
+  }
+
+  /** One line per delimiter: where it is always there and where it is optional. */
+  function delimiterNotes(delimiters) {
+    return Array.from(delimiters, ([sep, at]) => {
+      const n = at.mandatory.length, o = at.optional.length, c = at["one of"].length;
+      const parts = [];
+      if (n) parts.push(`mandatory in ${n} place${n === 1 ? "" : "s"}`);
+      if (o) parts.push(`optional in ${o} place${o === 1 ? "" : "s"} (${at.optional.join(", ")})`);
+      if (c) parts.push(`one of several delimiters in ${c} place${c === 1 ? "" : "s"} (${at["one of"].join(", ")})`);
+      return { sep, mandatory: n, optional: o, text: `Delimiter "${sep}": ${parts.join("; ")}` };
+    });
+  }
+
+  /** {pattern, notes, delimiters} from example values (blank lines ignored). */
   RR.infer = function (values) {
     const samples = Array.from(new Set(values.map((v) => v.trim()).filter((v) => v)));
     const notes = [];
-    if (!samples.length) return { pattern: { whole: true, name: "", items: [] }, notes: ["No values to look at."] };
+    if (!samples.length) return { pattern: { whole: true, name: "", items: [] }, notes: ["No values to look at."], delimiters: [] };
     const groups = new Map();
     for (const v of samples) {
-      const key = splitSeparators(v).seps.join("\u0000");
+      const key = cut(v).runs.map(kindOf).join("");
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(v);
     }
-    notes.push(`${samples.length} value${samples.length === 1 ? "" : "s"}, ${groups.size} shape${groups.size === 1 ? "" : "s"} (by separators)`);
+    notes.push(`${samples.length} value${samples.length === 1 ? "" : "s"}, ${groups.size} shape${groups.size === 1 ? "" : "s"} (by runs of letters and digits)`);
+    const delimiters = new Map();
     let items;
-    if (groups.size === 1) items = inferAligned(samples, notes, "");
+    if (groups.size === 1) items = inferLinedUp(samples, notes, "", delimiters);
     else if (groups.size <= MAX_OPTIONS) {
-      const options = Array.from(groups.values()).map((g, i) => inferAligned(g, notes, `shape ${i + 1}, `));
+      const options = Array.from(groups.values()).map((g, i) => inferLinedUp(g, notes, `shape ${i + 1}, `, delimiters));
       items = [RR.make("choice", { options })];
     } else {
       notes.push("too many different shapes to line up: one run of the characters seen");
       items = [charsFor(samples)];
     }
-    return { pattern: { whole: true, name: "", items }, notes };
+    const summary = delimiterNotes(delimiters);
+    return { pattern: { whole: true, name: "", items }, notes: summary.map((d) => d.text).concat(notes), delimiters: summary };
   };
 
   // --- starting points -------------------------------------------------------------------------

@@ -222,8 +222,10 @@ def test_panes_move_by_dragging_their_title_bar(rr):
 
 @pytest.mark.parametrize("values, expected", [
     (["loc-abc-wxyz", "loc-def-abcd", "loc-abc-qrst"], "^loc-(?:abc|def)-[a-z]{4}$"),
-    (["app01-prd", "web02-prd", "db03-dev"], "^[a-z]{2,3}[0-9]{2}-(?:dev|prd)$"),
-    (["stprdlake01", "stdevlake02", "sttstraw03"], "^st[a-z]{6,7}[0-9]{2}$"),
+    (["app01-prd", "web02-prd", "db03-dev"], "^[a-z]{2,3}0[0-9]-(?:dev|prd)$"),       # "0" is in the same place every time
+    (["stprdlake01", "stdevlake02", "sttstraw03"], "^st[a-z]{6,7}0[0-9]$"),
+    (["vm-123-x", "vm-456-y", "vm-789-z"], "^vm-[0-9]{3}-[a-z]$"),
+    (["web-a10-x", "web-a12-y", "web-a10-z", "web-a12-x"], "^web-(?:a10|a12)-(?:x|y|z)$"),   # a10 / a12 kept whole
     (["rg-a", "rg_b_c"], "^(?:rg-a|rg_b_c)$"),
     (["kv-shop-prd", "kv-shop-dev", "kv-pay-prd", "kv-pay-dev", "kv-hr-tst"], "^kv-(?:hr|pay|shop)-(?:dev|prd|tst)$"),
 ])
@@ -336,3 +338,46 @@ def test_insert_an_empty_group(rr):
     add_at(rr, 0, "group")
     expect(rr.get_by_test_id("rr-group")).to_have_count(1)
     expect(rr.get_by_test_id("rr-editor")).to_contain_text("An empty group")
+
+
+NAMES = (Path(__file__).resolve().parents[1] / "fixtures" / "railroad-names.txt").read_text().splitlines()  # made-up names
+
+
+def test_a_sometimes_missing_delimiter_is_optional_not_a_second_copy(rr):
+    result = call(rr, "RR.infer(args[0])", NAMES)
+    assert call(rr, "RR.toRegex(args[0])", result["pattern"]) == "^org-(?:t9r4|w4c7)-?(?:dev|npd|prd|tst)-euw-0[0-9]{2}-q[0-9]{2}$"
+    assert result["delimiters"][0]["text"] == 'Delimiter "-": mandatory in 4 places; optional in 1 place (after "t9r4")'
+    for v in NAMES:
+        assert re.fullmatch(r"org-(?:t9r4|w4c7)-?(?:dev|npd|prd|tst)-euw-0[0-9]{2}-q[0-9]{2}", v)
+
+
+def test_the_delimiter_summary_is_shown_first(rr):
+    rr.get_by_test_id("rr-learn").fill("\n".join(NAMES))
+    rr.get_by_test_id("rr-learn-go").click()
+    expect(rr.get_by_test_id("rr-delimiter")).to_have_text(['Delimiter "-": mandatory in 4 places; optional in 1 place (after "t9r4")'])
+    expect(rr.get_by_test_id("rr-learn-notes").locator("li").first).to_have_attribute("data-testid", "rr-delimiter")
+    expect(rr.get_by_test_id("rr-choice")).to_have_count(2)          # one diagram, not two copies
+
+
+def test_one_of_several_delimiters(rr):
+    result = call(rr, "RR.infer(args[0])", ["a-1", "a_2", "b-3", "b_1"])
+    assert call(rr, "RR.toRegex(args[0])", result["pattern"]) == "^(?:a|b)(?:-|_)(?:1|2|3)$"  # repeating values: one of them
+    assert "one of several delimiters" in result["delimiters"][0]["text"]
+
+
+def test_each_branch_has_a_red_cross_that_removes_it(rr):
+    expect(rr.get_by_test_id("rr-remove-branch")).to_have_count(2)  # abc and def
+    rr.get_by_test_id("rr-remove-branch").first.click()
+    assert regex(rr) == "^loc-def-[a-z]{4}$"
+    rr.get_by_test_id("rr-remove-branch").click()                     # the last option: the choice goes too
+    assert regex(rr) == "^loc--[a-z]{4}$"
+    expect(rr.get_by_test_id("rr-choice")).to_have_count(0)
+    rr.keyboard.press("Control+z")
+    assert regex(rr) == "^loc-def-[a-z]{4}$"
+
+
+def test_removing_a_branch_with_the_selected_piece_clears_the_pane(rr):
+    node(rr, "def").click()
+    rr.get_by_test_id("rr-remove-branch").nth(1).click()
+    expect(rr.get_by_test_id("rr-editor-empty")).to_be_visible()
+    assert regex(rr) == "^loc-abc-[a-z]{4}$"

@@ -135,24 +135,38 @@
     };
   }
 
+  const XW = 24; // room for a branch's red ×
+
+  /** Remove one option (branch) of a choice; removing the last one removes the choice. */
+  function removeOption(choice, list) {
+    const i = choice.options.indexOf(list);
+    if (i < 0) return;
+    change(() => {
+      choice.options.splice(i, 1);
+      if (!choice.options.length) { const at = RR.find(pattern.items, choice.id); if (at) at.list.splice(at.index, 1); }
+    });
+    if (selected && !RR.find(pattern.items, selected)) select(null);
+  }
+
+  /** A red × at (x, y) that removes an option of a choice. */
+  function removeOptionButton(L, x, y, choice, list, empty) {
+    const label = empty ? "Remove this empty option (then the choice can no longer be left out)" : "Remove this whole option";
+    L.plus.append(s("g", { class: `rr-remove-option${empty ? " rr-remove-empty" : ""}`, transform: `translate(${x} ${y})`, role: "button", tabindex: "0",
+      "aria-label": label, "data-testid": empty ? "rr-remove-empty" : "rr-remove-branch",
+      onclick: (e) => { e.stopPropagation(); removeOption(choice, list); },
+      onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); removeOption(choice, list); } } },
+    s("title", {}, label), s("circle", { r: 8 }), s("path", { d: "M-3.5 -3.5L3.5 3.5M3.5 -3.5L-3.5 3.5" })));
+  }
+
   /** An option with nothing in it (the choice can be left out): a + to fill it and a red × to remove it. */
   function layoutEmptyOption(choice, list) {
     const w = GAP * 1.4 + 26;
     return {
-      w, up: 10, down: 10,
+      w, up: 10, down: 10, empty: true,
       render(L, x, y) {
         line(L, x, y, x + w);
         plus(L, x + GAP * 0.7, y, list, 0);
-        const remove = () => {
-          const i = choice.options.indexOf(list);
-          if (i >= 0) change(() => choice.options.splice(i, 1));
-        };
-        L.plus.append(s("g", { class: "rr-remove-empty", transform: `translate(${x + w - 13} ${y})`, role: "button", tabindex: "0",
-          "aria-label": "Remove this empty option", "data-testid": "rr-remove-empty",
-          onclick: (e) => { e.stopPropagation(); remove(); },
-          onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); remove(); } } },
-        s("title", {}, "Remove this empty option (then the choice can no longer be left out)"),
-        s("circle", { r: 8 }), s("path", { d: "M-3.5 -3.5L3.5 3.5M3.5 -3.5L-3.5 3.5" })));
+        removeOptionButton(L, x + w - 13, y, choice, list, true);
       },
     };
   }
@@ -161,7 +175,7 @@
     const branches = n.options.map((o) => (o.length ? layoutSeq(o) : layoutEmptyOption(n, o)));
     const addW = textWidth("+ option", SANS) + PAD * 2;
     const add = { w: addW, up: 10, down: 10 };
-    const W = Math.max(addW, ...branches.map((b) => b.w));
+    const W = Math.max(addW, ...branches.map((b) => b.w + (b.empty ? 0 : XW))); // filled branches get a red × at their end
     const offsets = [0];
     for (let i = 1; i < branches.length; i++) offsets.push(offsets[i - 1] + branches[i - 1].down + VGAP + branches[i].up);
     const last = branches[branches.length - 1];
@@ -186,6 +200,7 @@
           else L.lines.append(s("path", { class: "rr-track", d: `M${x} ${y}Q${x + ARC} ${y} ${x + ARC} ${y + ARC}V${yi - ARC}Q${x + ARC} ${yi} ${x + 2 * ARC} ${yi}` }));
           b.render(L, x + 2 * ARC, yi);
           line(L, x + 2 * ARC + b.w, yi, right - 2 * ARC);
+          if (!b.empty) removeOptionButton(L, right - 2 * ARC - XW / 2, yi, n, n.options[i], false);
           if (i === 0) line(L, right - 2 * ARC, y, right);
           else L.lines.append(s("path", { class: "rr-track", d: `M${right - 2 * ARC} ${yi}Q${right - ARC} ${yi} ${right - ARC} ${yi - ARC}V${y + ARC}Q${right - ARC} ${y} ${right} ${y}` }));
         });
@@ -586,11 +601,12 @@
 
   function learn() {
     const values = els.learnInput.value.split(/\r?\n/);
-    const { pattern: built, notes } = RR.infer(values);
+    const { pattern: built, notes, delimiters } = RR.infer(values);
     if (!built.items.length) { els.learnNotes.replaceChildren(h("li", {}, notes[0])); return; }
     change(() => { built.name = pattern.name; pattern = built; });
     select(null);
-    els.learnNotes.replaceChildren(...notes.map((n) => h("li", {}, n)));
+    const keys = new Set(delimiters.map((d) => d.text));
+    els.learnNotes.replaceChildren(...notes.map((n) => h("li", keys.has(n) ? { class: "rr-note-key", "data-testid": "rr-delimiter" } : {}, n)));
     // show them against the new pattern
     els.tryInput.value = values.map((v) => v.trim()).filter((v) => v).join("\n");
     renderTry();

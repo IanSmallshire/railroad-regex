@@ -44,6 +44,7 @@ main { padding: 0 1.2rem 2rem; }
 .rr-pane[data-wide="true"].rr-drop-after { box-shadow: 0 4px 0 var(--accent); }
 .rr-canvas { overflow-x: auto; min-height: 120px; }
 .rr-canvas svg { display: block; }
+.rr-notes .rr-note-key { color: var(--fg); font-weight: 600; }
 .rr-notes { margin: 0; padding-left: 1.1rem; color: var(--muted); font-size: 0.85rem; }
 .rr-pane p { margin: 0; line-height: 1.5; }
 .rr-regex { flex: 1; padding: 0.4rem 0.5rem; background: var(--bg); border-radius: 5px; word-break: break-all; }
@@ -91,12 +92,14 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
 .rr-plus:hover circle, .rr-plus:focus-visible circle { stroke: var(--accent); fill: var(--accent); }
 .rr-plus:hover path, .rr-plus:focus-visible path { stroke: #fff; }
 .rr-plus:focus { outline: none; }
-.rr-remove-empty { cursor: pointer; }
-.rr-remove-empty circle { fill: var(--panel); stroke: var(--danger); stroke-width: 1.5; }
-.rr-remove-empty path { stroke: var(--danger); stroke-width: 2; stroke-linecap: round; }
-.rr-remove-empty:hover circle, .rr-remove-empty:focus-visible circle { fill: var(--danger); }
-.rr-remove-empty:hover path, .rr-remove-empty:focus-visible path { stroke: #fff; }
-.rr-remove-empty:focus { outline: none; }
+.rr-remove-option { cursor: pointer; }
+.rr-remove-option circle { fill: var(--panel); stroke: color-mix(in srgb, var(--danger) 55%, transparent); stroke-width: 1.5; }
+.rr-remove-option path { stroke: color-mix(in srgb, var(--danger) 70%, transparent); stroke-width: 2; stroke-linecap: round; }
+.rr-remove-empty circle { stroke: var(--danger); }
+.rr-remove-empty path { stroke: var(--danger); }
+.rr-remove-option:hover circle, .rr-remove-option:focus-visible circle { fill: var(--danger); stroke: var(--danger); }
+.rr-remove-option:hover path, .rr-remove-option:focus-visible path { stroke: #fff; }
+.rr-remove-option:focus { outline: none; }
 .rr-add-option { cursor: pointer; }
 .rr-add-option rect { fill: var(--panel); stroke: var(--ghost); stroke-dasharray: 3 3; }
 .rr-add-option text { fill: var(--muted); font-size: 11px; text-anchor: middle; }
