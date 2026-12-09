@@ -27,6 +27,8 @@ The page is laid out as:
 - **Start**: **New** (an empty diagram), **Examples…** (ready-made patterns), Undo / Redo.
 - **Start from values or a regex**: one box. Type or drop values and **Build from these values**, or paste a regex and
   **Decode this regex** (Ctrl+Enter). The notes on what was found appear under it.
+- The **divider** between the left column and the diagram can be dragged (or focused and moved with the arrow keys;
+  Shift for bigger steps). Its place is kept; double-click puts it back. The diagram re-wraps as it moves.
 - **Selected piece** has a fixed height, the tallest its settings get (a named group with a repeat range), so the page
   does not jump as you click around; its settings are a label column and a value column.
 - **Size**: the diagram is never drawn smaller than 1.15× (it used to be squeezed to fit the pane); when it is too long

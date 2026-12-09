@@ -31,8 +31,15 @@ main { padding: 0 1.2rem 2rem; }
    piece  | diagram
    regex  | diagram
    tabs   | diagram   (examples / try your own)                                                      */
-.rr-layout { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 0.8rem; align-items: start;
-  grid-template-areas: "menu input" "piece diagram" "regex diagram" "tabs diagram"; }
+.rr-layout { display: grid; grid-template-columns: var(--left-w, 360px) 0.8rem minmax(0, 1fr); gap: 0.8rem 0; align-items: start;
+  grid-template-areas: "menu split input" "piece split diagram" "regex split diagram" "tabs split diagram"; }
+/* the divider between the columns: drag it (or use the arrow keys); double-click puts it back */
+.rr-splitter { grid-area: split; align-self: stretch; cursor: col-resize; position: relative; touch-action: none; }
+.rr-splitter::after { content: ""; position: absolute; top: 0; bottom: 0; left: calc(50% - 1.5px); width: 3px; border-radius: 2px;
+  background: transparent; transition: background 0.15s; }
+.rr-splitter:hover::after, .rr-splitter:focus-visible::after, .rr-splitter.rr-dragging-split::after { background: var(--accent); }
+.rr-splitter:focus { outline: none; }
+body.rr-resizing { cursor: col-resize; user-select: none; }
 .rr-area-menu { grid-area: menu; align-self: stretch; }
 .rr-area-input { grid-area: input; align-self: stretch; }
 .rr-area-piece { grid-area: piece; height: var(--piece-h); }
@@ -41,6 +48,7 @@ main { padding: 0 1.2rem 2rem; }
 .rr-area-tabs { grid-area: tabs; }
 @media (max-width: 860px) {
   .rr-layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: "menu" "input" "diagram" "piece" "regex" "tabs"; }
+  .rr-splitter { display: none; }
   .rr-area-piece { height: auto; }
 }
 .rr-pane { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 0 0.8rem 0.7rem;

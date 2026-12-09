@@ -762,6 +762,65 @@
     renderTry();
   }
 
+  // --- the divider between the columns ---------------------------------------------------------------
+  const SPLIT_STORE = "rr-left-w-v1", LEFT_DEFAULT = 360, LEFT_MIN = 280;
+  const leftMax = () => Math.max(LEFT_MIN, Math.round(document.querySelector(".rr-layout").clientWidth * 0.6));
+
+  function setLeft(w, keep) {
+    const v = Math.round(Math.min(leftMax(), Math.max(LEFT_MIN, w)));
+    document.querySelector(".rr-layout").style.setProperty("--left-w", `${v}px`);
+    const sp = document.getElementById("rr-splitter");
+    sp.setAttribute("aria-valuenow", String(v));
+    sp.setAttribute("aria-valuemin", String(LEFT_MIN));
+    sp.setAttribute("aria-valuemax", String(leftMax()));
+    if (keep) { try { localStorage.setItem(SPLIT_STORE, String(v)); } catch (_) { /* private mode */ } }
+    render(); // the diagram's room has changed
+  }
+
+  function initSplitter() {
+    const sp = document.getElementById("rr-splitter");
+    const layout = document.querySelector(".rr-layout");
+    let saved = NaN;
+    try { saved = parseInt(localStorage.getItem(SPLIT_STORE), 10); } catch (_) { /* ignore */ }
+    if (saved) layout.style.setProperty("--left-w", `${Math.max(LEFT_MIN, saved)}px`);
+    sp.setAttribute("aria-valuenow", String(saved || LEFT_DEFAULT));
+    let frame = 0;
+    sp.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      sp.setPointerCapture(e.pointerId);
+      sp.classList.add("rr-dragging-split");
+      document.body.classList.add("rr-resizing");
+      // the column's width when the drag started, plus how far the pointer has moved
+      const w0 = document.querySelector(".rr-area-piece").getBoundingClientRect().width, x0 = e.clientX;
+      const move = (ev) => {
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(() => setLeft(w0 + ev.clientX - x0, false));
+      };
+      const up = (ev) => {
+        sp.removeEventListener("pointermove", move);
+        sp.removeEventListener("pointerup", up);
+        cancelAnimationFrame(frame);
+        sp.classList.remove("rr-dragging-split");
+        document.body.classList.remove("rr-resizing");
+        setLeft(w0 + ev.clientX - x0, true);
+      };
+      sp.addEventListener("pointermove", move);
+      sp.addEventListener("pointerup", up);
+    });
+    sp.addEventListener("dblclick", () => {
+      try { localStorage.removeItem(SPLIT_STORE); } catch (_) { /* ignore */ }
+      layout.style.removeProperty("--left-w");
+      sp.setAttribute("aria-valuenow", String(LEFT_DEFAULT));
+      render();
+    });
+    sp.addEventListener("keydown", (e) => {
+      const step = e.shiftKey ? 64 : 16;
+      const now = document.querySelector(".rr-area-piece").getBoundingClientRect().width;
+      if (e.key === "ArrowLeft") { e.preventDefault(); setLeft(now - step, true); }
+      if (e.key === "ArrowRight") { e.preventDefault(); setLeft(now + step, true); }
+    });
+  }
+
   function showTab(name) {
     for (const t of ["examples", "try"]) {
       document.getElementById(`rr-tab-${t}`).setAttribute("aria-selected", String(t === name));
@@ -788,6 +847,7 @@
       learn();
     });
     for (const t of ["examples", "try"]) document.getElementById(`rr-tab-${t}`).addEventListener("click", () => showTab(t));
+    initSplitter();
     els.new.addEventListener("click", () => { change(() => { pattern = RR.presets.Empty(); }); select(null); });
     els.whole.addEventListener("change", () => change(() => { pattern.whole = els.whole.checked; }));
     els.name.addEventListener("input", () => change(() => { pattern.name = els.name.value.trim(); }, "name"));

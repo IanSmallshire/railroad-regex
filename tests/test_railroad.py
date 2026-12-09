@@ -552,3 +552,36 @@ def test_a_narrower_window_gives_more_rows(rr):
     rr.set_viewport_size({"width": 1100, "height": 900})
     expect(rr.get_by_test_id("rr-diagram")).not_to_have_attribute("data-rows", str(wide))
     assert int(rr.get_by_test_id("rr-diagram").get_attribute("data-rows")) > wide
+
+
+# --- the divider between the columns -------------------------------------------------------------------
+
+def test_the_divider_moves_and_is_kept(rr):
+    sp = rr.get_by_test_id("rr-splitter").bounding_box()
+    before = area(rr, "piece")["width"]
+    x, y = sp["x"] + sp["width"] / 2, sp["y"] + 40
+    rr.mouse.move(x, y)
+    rr.mouse.down()
+    rr.mouse.move(x + 150, y, steps=5)
+    rr.mouse.up()
+    wider = area(rr, "piece")["width"]
+    assert abs(wider - (before + 150)) < 3
+    assert area(rr, "diagram")["x"] > area(rr, "piece")["x"] + wider          # the diagram gives way
+    rr.reload()
+    rr.wait_for_selector("body[data-ready=true]")
+    assert abs(area(rr, "piece")["width"] - wider) < 3                      # kept
+    rr.get_by_test_id("rr-splitter").focus()
+    rr.keyboard.press("ArrowLeft")
+    assert abs(area(rr, "piece")["width"] - (wider - 16)) < 3
+    rr.get_by_test_id("rr-splitter").dblclick()                             # back to the default
+    assert abs(area(rr, "piece")["width"] - before) < 3
+
+
+def test_the_divider_stops_at_a_sensible_width(rr):
+    sp = rr.get_by_test_id("rr-splitter").bounding_box()
+    x, y = sp["x"] + sp["width"] / 2, sp["y"] + 40
+    rr.mouse.move(x, y)
+    rr.mouse.down()
+    rr.mouse.move(20, y, steps=5)
+    rr.mouse.up()
+    assert area(rr, "piece")["width"] >= 280 - 1
