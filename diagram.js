@@ -87,8 +87,7 @@
     L.plus.append(g);
   }
 
-  /** `onPart(i, x, w)`: told where each piece went (for the section strips under the top level). */
-  function layoutSeq(items, onPart) {
+  function layoutSeq(items) {
     const parts = items.map(layoutNode);
     if (!parts.length) {
       const w = GAP * 1.4;
@@ -101,9 +100,7 @@
         let cx = x;
         line(L, cx, y, cx + GAP); plus(L, cx + GAP / 2, y, items, 0); cx += GAP;
         parts.forEach((p, i) => {
-          p.render(L, cx, y);
-          if (onPart) onPart(i, cx, p.w);
-          cx += p.w;
+          p.render(L, cx, y); cx += p.w;
           line(L, cx, y, cx + GAP); plus(L, cx + GAP / 2, y, items, i + 1); cx += GAP;
         });
       },
@@ -298,31 +295,84 @@
   // --- render ------------------------------------------------------------------------------------
   const els = {};
 
+  const MIN_SCALE = 1.15, MAX_SCALE = 1.5; // never smaller than this: long diagrams wrap into rows instead
+  const STRIP = 18;                        // room under a row for its section strips
+  const RETURN = 22;                       // room between rows for the line back to the left
+
+  /** Top-level pieces in rows that fit `room` (diagram units): [[from, to), ...]. */
+  function rows(parts, room) {
+    const out = [];
+    let from = 0, w = GAP;
+    parts.forEach((p, i) => {
+      if (i > from && w + p.w + GAP > room) { out.push([from, i]); from = i; w = GAP; }
+      w += p.w + GAP;
+    });
+    out.push([from, parts.length]);
+    return out;
+  }
+
   function render() {
-    const strips = [];
-    const seq = layoutSeq(pattern.items, (i, x, w) => strips.push({ i, x, w }));
+    const items = pattern.items;
+    const parts = items.map(layoutNode);
     const startW = 30, endW = 30;
-    const width = MARGIN * 2 + startW + seq.w + endW;
-    const height = MARGIN * 2 + seq.up + seq.down + 24;
-    const y = MARGIN + seq.up + 10;
-    const scale = Math.min(1.35, Math.max(1, (els.diagram.clientWidth - 20) / width)); // use the room there is
-    const svg = s("svg", { width: Math.round(width * scale), height: Math.round(height * scale), viewBox: `0 0 ${width} ${height}`, "data-testid": "rr-diagram", onclick: () => select(null) });
+    const x0 = MARGIN, left = x0 + startW;
+    const avail = Math.max(300, els.diagram.clientWidth - 20);
+    const room = avail / MIN_SCALE - left - endW - MARGIN; // the track's width per row at the smallest size
+    const spans = parts.length ? rows(parts, room) : [[0, 0]];
+    // each row: its width, room above and below, and where its track runs
+    let y = MARGIN + 10;
+    const lay = spans.map(([from, to], r) => {
+      const ps = parts.slice(from, to);
+      const w = GAP + ps.reduce((t, p) => t + p.w + GAP, 0);
+      const up = Math.max(10, ...ps.map((p) => p.up)), down = Math.max(10, ...ps.map((p) => p.down));
+      y += up + (r ? RETURN : 0);
+      const row = { from, to, w: parts.length ? w : GAP * 1.4, up, down, y };
+      y += down + STRIP;
+      return row;
+    });
+    const width = left + Math.max(...lay.map((r) => r.w)) + endW + MARGIN;
+    const height = y + MARGIN - 4;
+    const scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, avail / width)); // use the room there is
+    const svg = s("svg", { width: Math.round(width * scale), height: Math.round(height * scale), viewBox: `0 0 ${width} ${height}`,
+      "data-testid": "rr-diagram", "data-rows": lay.length, onclick: () => select(null) });
     const L = { frames: s("g"), lines: s("g"), shapes: s("g"), labels: s("g"), plus: s("g") };
     svg.append(L.frames, L.lines, L.shapes, L.labels, L.plus);
-    const x0 = MARGIN;
-    L.shapes.append(s("g", { class: "rr-end" }, s("circle", { cx: x0 + 8, cy: y, r: 7 }), s("text", { x: x0 + 8, y: y - 14 }, "start")));
-    line(L, x0 + 15, y, x0 + startW);
-    seq.render(L, x0 + startW, y);
-    const xe = x0 + startW + seq.w;
-    line(L, xe, y, xe + endW - 15);
-    L.shapes.append(s("g", { class: "rr-end" }, s("circle", { cx: xe + endW - 8, cy: y, r: 7, class: "rr-end-ring" }),
-      s("circle", { cx: xe + endW - 8, cy: y, r: 3.5 }), s("text", { x: xe + endW - 8, y: y - 14 }, "end")));
-    // a strip in each top-level piece's section colour, the same colour as its characters in the matches
-    const sy = y + seq.down + 10;
-    for (const st of strips) {
-      L.frames.append(s("rect", { x: st.x + 2, y: sy, width: Math.max(4, st.w - 4), height: 4, rx: 2,
-        class: `rr-strip rr-sec-${st.i % RR.SECTION_COLOURS}`, "data-testid": "rr-strip", "data-section": st.i }));
-    }
+    const y0 = lay[0].y;
+    L.shapes.append(s("g", { class: "rr-end" }, s("circle", { cx: x0 + 8, cy: y0, r: 7 }), s("text", { x: x0 + 8, y: y0 - 14 }, "start")));
+    line(L, x0 + 15, y0, left);
+    lay.forEach((row, r) => {
+      let cx = left;
+      if (!parts.length) { line(L, cx, row.y, cx + row.w); plus(L, cx + row.w / 2, row.y, items, 0); cx += row.w; }
+      else {
+        line(L, cx, row.y, cx + GAP);
+        if (r === 0) plus(L, cx + GAP / 2, row.y, items, 0); // later rows: the + at the end of the row before is this place
+        cx += GAP;
+        for (let i = row.from; i < row.to; i++) {
+          parts[i].render(L, cx, row.y);
+          // a strip in each top-level piece's section colour, the same colour as its characters in the matches
+          L.frames.append(s("rect", { x: cx + 2, y: row.y + row.down + 8, width: Math.max(4, parts[i].w - 4), height: 4, rx: 2,
+            class: `rr-strip rr-sec-${i % RR.SECTION_COLOURS}`, "data-testid": "rr-strip", "data-section": i }));
+          cx += parts[i].w;
+          line(L, cx, row.y, cx + GAP); plus(L, cx + GAP / 2, row.y, items, i + 1); cx += GAP;
+        }
+      }
+      const next = lay[r + 1];
+      if (next) {
+        // down from the end of this row, back to the left, and down into the start of the next
+        const xr = cx, xl = left - ARC * 2;
+        const yr = row.y + row.down + STRIP + RETURN / 2 - 2;
+        L.lines.append(s("path", { class: "rr-track rr-wrap", "data-testid": "rr-wrap",
+          d: `M${xr} ${row.y}Q${xr + ARC} ${row.y} ${xr + ARC} ${row.y + ARC}V${yr - ARC}Q${xr + ARC} ${yr} ${xr} ${yr}` +
+             `H${xl + ARC}Q${xl} ${yr} ${xl} ${yr + ARC}V${next.y - ARC}Q${xl} ${next.y} ${xl + ARC} ${next.y}H${left}` }));
+        const mx = (xr + xl) / 2; // arrow: the line back runs to the left
+        L.lines.append(s("path", { class: "rr-arrowhead", d: `M${mx + 4} ${yr - 4}L${mx - 2} ${yr}L${mx + 4} ${yr + 4}` }));
+      } else {
+        line(L, cx, row.y, cx + endW - 15);
+        const xe = cx + endW - 8;
+        L.shapes.append(s("g", { class: "rr-end" }, s("circle", { cx: xe, cy: row.y, r: 7, class: "rr-end-ring" }),
+          s("circle", { cx: xe, cy: row.y, r: 3.5 }), s("text", { x: xe, y: row.y - 14 }, "end")));
+      }
+    });
     els.diagram.replaceChildren(svg);
     renderOutput();
     refreshEditor();

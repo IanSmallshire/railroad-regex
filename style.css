@@ -90,7 +90,7 @@ span.rr-sec.rr-sec-on { background: color-mix(in srgb, var(--sec) 45%, transpare
   .rr-tok-group { color: #0969da; } .rr-tok-any { color: #bc4c00; }
 }
 .rr-canvas { overflow-x: auto; min-height: 120px; }
-.rr-canvas svg { display: block; }
+.rr-canvas svg { display: block; flex-shrink: 0; } /* never squeezed: the diagram wraps or scrolls instead */
 .rr-notes .rr-note-key { color: var(--fg); font-weight: 600; }
 .rr-notes { margin: 0; padding-left: 1.1rem; color: var(--muted); font-size: 0.85rem; }
 .rr-pane p { margin: 0; line-height: 1.5; }

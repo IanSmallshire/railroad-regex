@@ -512,3 +512,43 @@ def test_examples_are_one_per_line(rr):
     assert len(boxes) > 2
     assert all(b["y"] > a["y"] + a["height"] - 1 for a, b in zip(boxes, boxes[1:]))   # each below the one before
     assert len({round(b["x"]) for b in boxes}) == 1                                      # lined up on the left
+
+
+# --- size and wrapping ----------------------------------------------------------------------------------
+
+LONG = r"^rg-(?:core|app|data|net)-(?:dev|tst|prd)-(?:uks|ukw|euw)-[0-9]{3}(?:-[a-z]{2,4})?_(?:blue|green)\.[A-Z][a-z]+-v[0-9]+$"
+
+
+def scale(rr):
+    return rr.get_by_test_id("rr-diagram").evaluate("s => s.getBoundingClientRect().width / s.viewBox.baseVal.width")
+
+
+def test_a_short_diagram_is_one_row(rr):
+    expect(rr.get_by_test_id("rr-diagram")).to_have_attribute("data-rows", "1")
+    expect(rr.get_by_test_id("rr-wrap")).to_have_count(0)
+    assert scale(rr) >= 1.15 - 0.01
+
+
+def test_a_long_diagram_wraps_into_rows_and_keeps_its_size(rr):
+    rr.set_viewport_size({"width": 1920, "height": 1080})
+    rr.get_by_test_id("rr-input").fill(LONG)
+    rr.get_by_test_id("rr-explain-go").click()
+    rows = int(rr.get_by_test_id("rr-diagram").get_attribute("data-rows"))
+    assert rows >= 2
+    expect(rr.get_by_test_id("rr-wrap")).to_have_count(rows - 1)      # a line back to the left between rows
+    assert scale(rr) >= 1.15 - 0.01                                    # never squeezed to fit
+    canvas = rr.locator("#rr-diagram").evaluate("c => [c.scrollWidth, c.clientWidth]")
+    assert canvas[0] <= canvas[1]                                      # no sideways scrolling
+    # every piece is still there, in order, and the + at the end of a row adds there
+    assert regex(rr) == LONG
+    expect(rr.get_by_test_id("rr-strip")).to_have_count(call(rr, "RR.ui.pattern.items.length", None))
+
+
+def test_a_narrower_window_gives_more_rows(rr):
+    rr.get_by_test_id("rr-input").fill(LONG)
+    rr.get_by_test_id("rr-explain-go").click()
+    rr.set_viewport_size({"width": 1920, "height": 1080})
+    wide = int(rr.get_by_test_id("rr-diagram").get_attribute("data-rows"))
+    rr.set_viewport_size({"width": 1100, "height": 900})
+    expect(rr.get_by_test_id("rr-diagram")).not_to_have_attribute("data-rows", str(wide))
+    assert int(rr.get_by_test_id("rr-diagram").get_attribute("data-rows")) > wide

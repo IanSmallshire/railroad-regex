@@ -28,6 +28,9 @@ The page is laid out as:
   **Decode this regex** (Ctrl+Enter). The notes on what was found appear under it.
 - **Selected piece** has a fixed height, the tallest its settings get (a named group with a repeat range), so the page
   does not jump as you click around; its settings are a label column and a value column.
+- **Size**: the diagram is never drawn smaller than 1.15× (it used to be squeezed to fit the pane); when it is too long
+  for the pane it **wraps into rows**: the track runs down from the end of a row, back to the left (with an arrow)
+  and on into the next row. A narrower window gives more rows.
 - **Colours**: each top-level piece of the diagram has a section colour, shown as a strip under it, as an underline
   under its part of the regex and behind the characters it matched in the examples and in Try your own. Hovering a
   section in the regex or a match lights it up in the diagram. The regex is also syntax coloured (classes, groups,
