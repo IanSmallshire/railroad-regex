@@ -26,12 +26,20 @@ code, .rr-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, mon
 
 main { padding: 0 1.2rem 2rem; }
 /* --- the layout ---------------------------------------------------------------------------------
-   start  | values or a regex
-   piece  | diagram
-   regex  | diagram
-   tabs   | diagram   (examples / try your own)                                                      */
-.rr-layout { display: grid; grid-template-columns: var(--left-w, 360px) 0.8rem minmax(0, 1fr); gap: 0.8rem 0; align-items: start;
-  grid-template-areas: "menu split input" "piece split diagram" "regex split diagram" "tabs split diagram"; }
+   start    | values or a regex
+   piece    | diagram
+   regex    |
+   tabs     |          (examples / try your own)
+   Each column scrolls on its own; the page itself does not. On a narrow screen it is one column and the page scrolls. */
+body { height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+.rr-header { flex-shrink: 0; }
+.rr-layout { flex: 1; min-height: 0; padding-bottom: 0; display: grid; grid-template-columns: var(--left-w, 360px) 0.8rem minmax(0, 1fr);
+  grid-template-areas: "left split right"; }
+.rr-col { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 0.8rem; padding-bottom: 1.2rem; scrollbar-gutter: stable; }
+.rr-col > * { flex-shrink: 0; }
+.rr-col-left { grid-area: left; }
+.rr-col-right { grid-area: right; }
+.rr-col-right > .rr-area-diagram { flex: 1 0 auto; }
 /* the divider between the columns: drag it (or use the arrow keys); double-click puts it back */
 .rr-splitter { grid-area: split; align-self: stretch; cursor: col-resize; position: relative; touch-action: none; }
 .rr-splitter::after { content: ""; position: absolute; top: 0; bottom: 0; left: calc(50% - 1.5px); width: 3px; border-radius: 2px;
@@ -39,16 +47,15 @@ main { padding: 0 1.2rem 2rem; }
 .rr-splitter:hover::after, .rr-splitter:focus-visible::after, .rr-splitter.rr-dragging-split::after { background: var(--accent); }
 .rr-splitter:focus { outline: none; }
 body.rr-resizing { cursor: col-resize; user-select: none; }
-.rr-area-menu { grid-area: menu; align-self: stretch; }
-.rr-area-input { grid-area: input; align-self: stretch; }
-.rr-area-piece { grid-area: piece; height: var(--piece-h); }
-.rr-area-diagram { grid-area: diagram; align-self: stretch; }
-.rr-area-regex { grid-area: regex; }
-.rr-area-tabs { grid-area: tabs; }
+.rr-area-piece { height: var(--piece-h); }
 @media (max-width: 860px) {
-  .rr-layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: "menu" "input" "diagram" "piece" "regex" "tabs"; }
+  body { height: auto; overflow: visible; display: block; }
+  .rr-layout { padding-bottom: 2rem; grid-template-columns: minmax(0, 1fr); gap: 0.8rem 0;
+    grid-template-areas: "menu" "input" "diagram" "piece" "regex" "tabs"; }
+  .rr-col { display: contents; }
   .rr-splitter { display: none; }
-  .rr-area-piece { height: auto; }
+  .rr-area-menu { grid-area: menu; } .rr-area-input { grid-area: input; } .rr-area-piece { grid-area: piece; height: auto; }
+  .rr-area-diagram { grid-area: diagram; } .rr-area-regex { grid-area: regex; } .rr-area-tabs { grid-area: tabs; }
 }
 .rr-pane { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 0 0.8rem 0.7rem;
   display: flex; flex-direction: column; gap: 0.45rem; min-width: 0; position: relative; }

@@ -226,8 +226,7 @@ def test_the_layout_follows_the_sketch(rr):
     assert menu["x"] < inp["x"] and abs(menu["y"] - inp["y"]) < 2           # M | values or a regex
     assert piece["y"] > menu["y"] and abs(piece["x"] - menu["x"]) < 2       # 1 under M
     assert regex_["y"] > piece["y"] + piece["height"] - 1                    # 2 under 1
-    assert abs(diagram["y"] - piece["y"]) < 2 and diagram["x"] > piece["x"]  # the diagram beside 1 and 2
-    assert diagram["y"] + diagram["height"] >= regex_["y"] + regex_["height"] - 1
+    assert diagram["y"] > inp["y"] + inp["height"] - 1 and diagram["x"] > piece["x"] + piece["width"]  # the diagram under the input, beside 1 and 2
     assert tabs["y"] > regex_["y"] + regex_["height"] - 1 and abs(tabs["x"] - piece["x"]) < 2       # 3 under 2, on the left
     assert piece["width"] < diagram["width"] / 2
 
@@ -616,7 +615,7 @@ def test_the_divider_stops_at_a_sensible_width(rr):
     rr.mouse.down()
     rr.mouse.move(20, y, steps=5)
     rr.mouse.up()
-    assert area(rr, "piece")["width"] >= 280 - 1
+    assert rr.get_by_test_id("rr-col-left").bounding_box()["width"] >= 280 - 1
 
 
 def test_removing_an_option_of_several_pieces_asks_first(rr):
@@ -726,3 +725,146 @@ def test_a_repeat_can_be_made_lazy(rr):
     expect(rr.get_by_test_id("rr-repeat")).to_contain_text("fewest")
     rr.get_by_test_id("rr-lazy").uncheck()
     assert regex(rr) == "a[0-9]{1,3}b"
+
+
+# --- each column scrolls on its own --------------------------------------------------------------
+
+def test_the_left_and_right_columns_scroll_on_their_own(rr):
+    rr.set_viewport_size({"width": 1280, "height": 600})
+    left, right = rr.get_by_test_id("rr-col-left"), rr.get_by_test_id("rr-col-right")
+    assert left.evaluate("e => e.scrollHeight > e.clientHeight")          # the left column is taller than the window
+    diagram_y = area(rr, "diagram")["y"]
+    left.evaluate("e => e.scrollTo(0, e.scrollHeight)")
+    assert left.evaluate("e => e.scrollTop") > 0
+    assert area(rr, "diagram")["y"] == diagram_y                         # the right column stays put
+    assert rr.evaluate("window.scrollY") == 0                            # the page itself does not scroll
+    assert right.evaluate("e => e.scrollTop") == 0
+
+
+def test_a_menu_closes_when_its_column_scrolls(rr):
+    rr.set_viewport_size({"width": 1280, "height": 600})
+    rr.get_by_test_id("rr-plus").first.click()
+    expect(rr.get_by_test_id("rr-insert-text")).to_be_visible()
+    rr.get_by_test_id("rr-col-right").evaluate("e => { e.style.paddingBottom = '2000px'; e.scrollTo(0, 50); }")
+    expect(rr.get_by_test_id("rr-insert-text")).to_have_count(0)
+
+
+def test_one_column_on_a_narrow_screen(rr):
+    rr.set_viewport_size({"width": 700, "height": 600})
+    menu, inp, diagram, piece = (area(rr, n) for n in ["menu", "input", "diagram", "piece"])
+    assert menu["y"] < inp["y"] < diagram["y"] < piece["y"]              # stacked: start, input, diagram, piece …
+    assert abs(menu["x"] - diagram["x"]) < 2
+    assert rr.evaluate("document.documentElement.scrollHeight > innerHeight")  # and the page scrolls
+
+
+# --- verbose regexes and Python's spellings ------------------------------------------------------
+
+FORMAT_SPEC = r"""^                        # Start of string
+(?:                      # Optional non-capturing group (fill and alignment)
+  (?P<fill>.)?           # Optional fill character (any character)
+  (?P<align>[<>=^])      # Alignment character
+)?                       # End of optional non-capturing group (fill and alignment)
+(?P<alt>[#])?            # Optional alternate form character (the hash symbol)
+(?P<width>0|[1-9]\d*)?   # Optional width specifier, can be zero but not have leading zeros
+(?P<version_spec>.*)?    # Optional version format specifier
+$                        # End of string"""
+
+
+@pytest.mark.parametrize("source, compact", [
+    ("a b\n c", "abc"),
+    ("a  # a comment\nb", "ab"),
+    ("[ #] x", "[ #]x"),                    # inside [ … ] a space and # are characters
+    ("a\\ b\\#c", "a\\ b\\#c"),             # so are an escaped space and #
+    ("[]# ] y", "[]# ]y"),                  # a ] first in a class is a character
+])
+def test_compact_leaves_out_layout_and_comments(rr, source, compact):
+    assert call(rr, "RR.compact(args[0])", source) == compact
+
+
+def test_a_verbose_regex_with_comments_is_decoded(rr):
+    rr.get_by_test_id("rr-input").fill(FORMAT_SPEC)
+    rr.get_by_test_id("rr-explain-go").click()
+    expect(rr.get_by_test_id("rr-explain-error")).to_be_hidden()
+    assert regex(rr) == r"^(?:(?<fill>.)?(?<align>[<>=\^]))?(?<alt>#)?(?<width>(?:0|[1-9][0-9]*))?(?<version_spec>.*)?$"
+    expect(rr.get_by_test_id("rr-notes")).to_contain_text("verbose form")
+    expect(rr.get_by_test_id("rr-notes")).to_contain_text("(?P<name>…)")
+    expect(rr.get_by_test_id("rr-group-tab")).to_have_count(6)          # 5 named groups in an optional one
+    for v in rr.get_by_test_id("rr-example").all_inner_texts():
+        assert re.fullmatch(FORMAT_SPEC, v, re.X | re.S)
+
+
+@pytest.mark.parametrize("source, back", [
+    ("(?x) a b  # letters", "ab"),
+    ("(?P<q>['\"])x(?P=q)", "(?<q>['\"])x\\k<q>"),
+    ("[(?P<a>)]", "[(?P<a>)]"),             # in a class it is just characters
+])
+def test_x_flag_and_python_groups(rr, source, back):
+    rr.get_by_test_id("rr-input").fill(source)
+    rr.get_by_test_id("rr-explain-go").click()
+    expect(rr.get_by_test_id("rr-explain-error")).to_be_hidden()
+    assert call(rr, "RR.toRegex(RR.parse(args[0]).pattern)", source) == back
+
+
+# --- a text piece can be split, or made characters ------------------------------------------------
+
+def decode(rr, source):
+    rr.get_by_test_id("rr-input").fill(source)
+    rr.get_by_test_id("rr-explain-go").click()
+
+
+def test_split_a_text_into_parts(rr):
+    decode(rr, "^loc-abc01$")
+    node(rr, "loc-abc01").click()
+    rr.get_by_test_id("rr-split-parts").click()
+    assert regex(rr) == "^loc-abc01$"
+    expect(rr.locator("[data-type=text]")).to_have_count(4)
+    expect(rr.get_by_test_id("rr-text")).to_have_value("loc")       # the first part is selected
+
+
+def test_split_at_the_cursor_and_around_a_selection(rr):
+    decode(rr, "^loc-abc$")
+    node(rr, "loc-abc").click()
+    box = rr.get_by_test_id("rr-text")
+    box.evaluate("e => e.setSelectionRange(3, 3)")
+    rr.get_by_test_id("rr-split-cursor").click()
+    expect(rr.locator("[data-type=text]")).to_have_count(2)
+    expect(box).to_have_value("loc")
+    node(rr, "-abc").click()
+    box.evaluate("e => e.setSelectionRange(1, 3)")                  # "ab" picked out of "-abc"
+    rr.get_by_test_id("rr-split-cursor").click()
+    expect(rr.locator("[data-type=text]")).to_have_count(4)
+    expect(box).to_have_value("ab")                                  # the cut-out part is selected
+    assert regex(rr) == "^loc-abc$"
+
+
+def test_splitting_a_repeated_text_keeps_it_repeating_together(rr):
+    decode(rr, "^(?:ab)+$")
+    node(rr, "ab").click()
+    rr.get_by_test_id("rr-text").evaluate("e => e.setSelectionRange(1, 1)")
+    rr.get_by_test_id("rr-split-cursor").click()
+    assert regex(rr) == "^(?:ab)+$"
+    expect(rr.get_by_test_id("rr-group")).to_have_count(1)
+
+
+def test_make_a_text_into_characters_of_its_length(rr):
+    decode(rr, "^Ab-12$")
+    node(rr, "Ab-12").click()
+    expect(rr.get_by_test_id("rr-to-chars-hint")).to_contain_text("5 ")
+    rr.get_by_test_id("rr-to-chars").click()
+    assert regex(rr) == "^[a-zA-Z0-9-]{5}$"
+    expect(rr.get_by_test_id("rr-editor")).to_contain_text("Characters")
+    rr.locator("#rr-undo").click()
+    assert regex(rr) == "^Ab-12$"
+
+
+def test_the_text_actions_follow_the_typing(rr):
+    start_empty(rr)
+    add_at(rr, 0, "text")
+    for b in ["rr-split-cursor", "rr-split-parts", "rr-to-chars"]:
+        expect(rr.get_by_test_id(b)).to_be_disabled()
+    rr.get_by_test_id("rr-text").fill("ab")
+    expect(rr.get_by_test_id("rr-split-cursor")).to_be_enabled()
+    expect(rr.get_by_test_id("rr-split-parts")).to_be_disabled()   # all letters: nothing to split between
+    expect(rr.get_by_test_id("rr-to-chars")).to_be_enabled()
+    rr.get_by_test_id("rr-text").fill("ab1")
+    expect(rr.get_by_test_id("rr-split-parts")).to_be_enabled()

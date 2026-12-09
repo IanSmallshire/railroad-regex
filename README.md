@@ -26,6 +26,9 @@ The page is laid out as:
 +--------------+---------------------------------+
 ```
 
+The left and right columns **scroll on their own**: the diagram stays in view while you scroll down to the examples,
+and a long diagram scrolls without moving the left column. On a narrow screen it is one column and the page scrolls.
+
 - **Start**: **New** (an empty diagram), **Examples…** (ready-made patterns), Undo / Redo.
 - **Start from values or a regex**: one box. Type or drop values and **Build from these values**, or paste a regex and
   **Decode this regex** (Ctrl+Enter). The notes on what was found appear under it.
@@ -52,6 +55,10 @@ The page is laid out as:
   `\k<name>`.
 - A repeat can be made **as few as possible** (lazy: `*?`, `{1,5}?`): which values match stays the same, but in a
   longer text it can change which part is picked and so what a group saves. The loop says "fewest".
+- A **Text** piece can be **split at the cursor** (selected letters become a piece of their own), **split into parts**
+  (between letters, digits and other characters: `loc-01` becomes `loc`, `-`, `01`), or turned into **Characters** of
+  the kinds it holds, as many as it has letters (`Ab-12` becomes `[a-zA-Z0-9-]{5}`). A repeated text that is split
+  keeps repeating as a group.
 - Click a piece to edit it in the **Selected piece** pane, in plain words: its text or characters, and **how many times** (once, optional, exactly N,
   between N and M, at least N, any number). The pane shows the regex for that piece as context; optional pieces get a
   bypass line over them and repeated ones a loop under them.
@@ -59,6 +66,9 @@ The page is laid out as:
   category) and the pattern in words; under them, random examples it matches and a box to try your own values.
 - Undo / redo (Ctrl+Z / Ctrl+Y), Delete removes the selected piece, and the pattern is kept in local storage.
 - **Decode a regex**: paste a regex (plain, or `/…/flags` as written in code) and **Decode this regex** (or Ctrl+Enter).
+  A regex written in **verbose form** (over several lines, or with `(?x)` or an `x` flag) has its spaces, line breaks
+  and `# comments` left out first (inside `[ … ]`, and escaped as `\ ` or `\#`, they are characters). Python's
+  `(?P<name>…)` and `(?P=name)` are read as `(?<name>…)` and `\k<name>`.
   It is drawn as a diagram you can then change, with notes on what each unusual part means. Named groups
   `(?<name>…)` become a group "saved as name" (its name can be changed or cleared in the Selected piece pane);
   look-arounds `(?=…)` `(?!…)` `(?<=…)` `(?<!…)` become a dashed orange "check" group that matches no characters;

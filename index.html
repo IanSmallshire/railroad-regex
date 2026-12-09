@@ -15,6 +15,7 @@
   </header>
 
   <main class="rr-layout">
+   <div class="rr-col rr-col-left" data-testid="rr-col-left">
     <!-- M: start something new -->
     <section class="rr-pane rr-area-menu" aria-labelledby="rr-menu-title">
       <h2 id="rr-menu-title">Start</h2>
@@ -26,34 +27,10 @@
       </div>
     </section>
 
-    <!-- start from values or from a regex -->
-    <section class="rr-pane rr-area-input" aria-labelledby="rr-input-title">
-      <h2 id="rr-input-title">Start from values or a regex</h2>
-      <textarea id="rr-input" rows="3" spellcheck="false" class="rr-mono-input" data-testid="rr-input"
-        placeholder="Real values, one per line (or drop a text file):&#10;loc-abc-wxyz&#10;loc-def-abcd     … or a regex: ^loc-(?:abc|def)-[a-z]{4}$"></textarea>
-      <div class="rr-row">
-        <button type="button" id="rr-learnGo" data-testid="rr-learn-go" title="Compare the values and draw a first diagram">Build from these values</button>
-        <button type="button" id="rr-explainGo" data-testid="rr-explain-go" title="Read the regex and draw it (Ctrl+Enter)">Decode this regex</button>
-        <small>replaces the diagram (Undo brings it back)</small>
-      </div>
-      <p id="rr-inputError" class="rr-error" data-testid="rr-explain-error" hidden></p>
-      <p id="rr-inputSame" class="rr-hint" data-testid="rr-explain-same"></p>
-      <ul id="rr-notes" class="rr-notes" data-testid="rr-notes"></ul>
-    </section>
-
-    <div class="rr-splitter" id="rr-splitter" role="separator" aria-orientation="vertical" aria-label="Resize the left column"
-      tabindex="0" title="Drag to resize (double-click to reset)" data-testid="rr-splitter"></div>
-
     <!-- 1: the selected piece -->
     <section class="rr-pane rr-area-piece" aria-labelledby="rr-piece-title">
       <h2 id="rr-piece-title">Selected piece</h2>
       <div id="rr-editor" class="rr-editor" data-testid="rr-editor"></div>
-    </section>
-
-    <!-- the diagram -->
-    <section class="rr-pane rr-area-diagram" aria-labelledby="rr-diagram-title">
-      <h2 id="rr-diagram-title">Diagram</h2>
-      <div class="rr-canvas" id="rr-diagram" aria-label="Pattern diagram"></div>
     </section>
 
     <!-- 2: the regex and what it says -->
@@ -85,6 +62,34 @@
         <ul id="rr-tryOut" class="rr-try"></ul>
       </div>
     </section>
+   </div>
+
+    <div class="rr-splitter" id="rr-splitter" role="separator" aria-orientation="vertical" aria-label="Resize the left column"
+      tabindex="0" title="Drag to resize (double-click to reset)" data-testid="rr-splitter"></div>
+
+   <div class="rr-col rr-col-right" data-testid="rr-col-right">
+    <!-- start from values or from a regex -->
+    <section class="rr-pane rr-area-input" aria-labelledby="rr-input-title">
+      <h2 id="rr-input-title">Start from values or a regex</h2>
+      <textarea id="rr-input" rows="3" spellcheck="false" class="rr-mono-input" data-testid="rr-input"
+        placeholder="Real values, one per line (or drop a text file):&#10;loc-abc-wxyz&#10;loc-def-abcd     … or a regex: ^loc-(?:abc|def)-[a-z]{4}$"></textarea>
+      <div class="rr-row">
+        <button type="button" id="rr-learnGo" data-testid="rr-learn-go" title="Compare the values and draw a first diagram">Build from these values</button>
+        <button type="button" id="rr-explainGo" data-testid="rr-explain-go" title="Read the regex and draw it (Ctrl+Enter)">Decode this regex</button>
+        <small>replaces the diagram (Undo brings it back)</small>
+      </div>
+      <p id="rr-inputError" class="rr-error" data-testid="rr-explain-error" hidden></p>
+      <p id="rr-inputSame" class="rr-hint" data-testid="rr-explain-same"></p>
+      <ul id="rr-notes" class="rr-notes" data-testid="rr-notes"></ul>
+    </section>
+
+    <!-- the diagram -->
+    <section class="rr-pane rr-area-diagram" aria-labelledby="rr-diagram-title">
+      <h2 id="rr-diagram-title">Diagram</h2>
+      <div class="rr-canvas" id="rr-diagram" aria-label="Pattern diagram"></div>
+    </section>
+
+   </div>
   </main>
 </body>
 </html>

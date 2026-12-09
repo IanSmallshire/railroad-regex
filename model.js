@@ -368,6 +368,36 @@
     return RR.make("chars", Object.assign(n, { min: Math.min(...lengths), max: Math.max(...lengths) }));
   }
 
+  /** A text piece as Characters of the same kinds, as many as it has letters: "ab-1" -> 4 of a–z, 0–9 or -. */
+  RR.textToChars = function (n) {
+    const len = n.text.length;
+    const c = charsFor([n.text]);
+    Object.assign(c, { min: len * n.min, max: n.max === null ? null : len * n.max });
+    if (n.lazy && c.min !== c.max) c.lazy = true;
+    return c;
+  };
+
+  /** Where a text changes between letters, digits and other characters: "loc-abc01" -> [3, 4, 7]. */
+  RR.textBreaks = function (text) {
+    const out = [];
+    let at = 0;
+    for (const t of text.match(/[A-Za-z]+|[0-9]+|[^A-Za-z0-9]+/g) || []) { at += t.length; if (at < text.length) out.push(at); }
+    return out;
+  };
+
+  /** A text piece cut at the given positions: the pieces that replace it (in a group if the text repeated, so the
+      whole still repeats together). */
+  RR.splitText = function (n, at) {
+    const cuts = Array.from(new Set(at)).filter((k) => k > 0 && k < n.text.length).sort((a, b) => a - b);
+    if (!cuts.length) return null;
+    const bounds = [0, ...cuts, n.text.length];
+    const parts = bounds.slice(1).map((end, k) => RR.make("text", { text: n.text.slice(bounds[k], end) }));
+    if (n.min === 1 && n.max === 1) return parts;
+    const g = RR.make("group", { items: parts, min: n.min, max: n.max });
+    if (n.lazy) g.lazy = true;
+    return [g];
+  };
+
   function commonPrefix(values) {
     let p = values[0] || "";
     for (const v of values) while (!v.startsWith(p)) p = p.slice(0, -1);
@@ -609,6 +639,14 @@
       src = slashed[1];
       if (slashed[2]) notes.push(`Flags "${slashed[2]}" are not shown in the diagram${slashed[2].includes("i") ? " (i: upper and lower case match each other)" : ""}.`);
     }
+    // verbose form: (?x) at the start, an x flag, or a regex written over several lines with # comments
+    const xflag = /^\(\?([a-z]*)x([a-z]*)\)/.exec(src);
+    if (xflag) src = (xflag[1] + xflag[2] ? `(?${xflag[1]}${xflag[2]})` : "") + src.slice(xflag[0].length);
+    if (xflag || (slashed && slashed[2].includes("x")) || /\n/.test(src)) {
+      src = RR.compact(src);
+      notes.push("Written in verbose form: its spaces, line breaks and # comments are left out.");
+    }
+    src = RR.fromPython(src, notes);
     if (!src) return { pattern: null, notes, error: "Paste a regex to draw it." };
     try { new RegExp(src); } catch (e) { return { pattern: null, notes, error: `Not a valid regex: ${e.message.replace(/^Invalid regular expression: /, "")}` }; }
     let i = 0;
@@ -836,7 +874,46 @@
     if (items.length === 1 && items[0].type === "group" && items[0].name && items[0].min === 1 && items[0].max === 1 && !pointedAt(items[0])) {
       name = items[0].name; items = items[0].items;
     }
-    return { pattern: { whole, name, items }, notes, error: null };
+    return { pattern: { whole, name, items }, notes, error: null, source: src };
+  };
+
+  /** A verbose (x) regex without its layout: white space and # comments outside [ … ] are left out; an escaped
+      space or # (\\  \\#) is kept, as the character. */
+  RR.compact = function (src) {
+    let out = "", inClass = false;
+    for (let i = 0; i < src.length; i++) {
+      const c = src[i];
+      if (c === "\\") {
+        const next = src[i + 1];
+        if (next === undefined) { out += c; break; }
+        out += c + next;
+        i++;
+      } else if (inClass) { out += c; if (c === "]") inClass = false; }
+      else if (c === "[") { out += c; inClass = true; if (src[i + 1] === "^") out += src[++i]; if (src[i + 1] === "]") out += src[++i]; }
+      else if (/\s/.test(c)) continue;
+      else if (c === "#") { while (i < src.length && src[i] !== "\n") i++; }
+      else out += c;
+    }
+    return out;
+  };
+
+  /** Python's spellings JavaScript does not take: (?P<name>…) and (?P=name). */
+  RR.fromPython = function (src, notes) {
+    let out = "", inClass = false, changed = false;
+    for (let i = 0; i < src.length; i++) {
+      const c = src[i];
+      if (c === "\\") { out += c + (src[i + 1] || ""); i++; continue; }
+      if (inClass) { out += c; if (c === "]") inClass = false; continue; }
+      if (c === "[") { out += c; inClass = true; if (src[i + 1] === "^") out += src[++i]; if (src[i + 1] === "]") out += src[++i]; continue; }
+      const m = c === "(" && /^\(\?P(<|=)([A-Za-z_][A-Za-z0-9_]*)(>|\))/.exec(src.slice(i));
+      if (m && (m[1] === "<") === (m[3] === ">")) {
+        out += m[1] === "<" ? `(?<${m[2]}>` : `\\k<${m[2]}>`;
+        i += m[0].length - 1;
+        changed = true;
+      } else out += c;
+    }
+    if (changed && notes) notes.push("(?P<name>…) and (?P=name) are Python's way of writing (?<name>…) and \\k<name>.");
+    return out;
   };
 
   // --- starting points -------------------------------------------------------------------------

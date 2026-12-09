@@ -613,6 +613,43 @@
     select(null);
   }
 
+  /** Replace a text piece with the pieces it is cut into; the first (or `pick`-th) is selected. */
+  function splitText(n, at, pick) {
+    const where = RR.find(pattern.items, n.id);
+    const parts = where && RR.splitText(n, at);
+    if (!parts) return;
+    change(() => where.list.splice(where.index, 1, ...parts));
+    const first = parts.length === 1 ? parts[0].items : parts;
+    select(first[Math.min(pick || 0, first.length - 1)].id);
+  }
+
+  /** Split at the cursor in the Text box; a selection is cut out as a piece of its own, which is then selected. */
+  function splitAtCursor(n) {
+    const box = els.editor.querySelector("#rr-text");
+    const a = box ? box.selectionStart : 0, b = box ? box.selectionEnd : 0;
+    splitText(n, [a, b], a !== b && a > 0 ? 1 : 0);
+  }
+
+  /** The Text piece's Split and Make characters buttons follow what is typed. */
+  function updateTextActions(n) {
+    const q = (t) => els.editor.querySelector(`[data-testid=${t}]`);
+    if (!q("rr-to-chars")) return;
+    q("rr-split-cursor").disabled = n.text.length < 2;
+    q("rr-split-parts").disabled = !RR.textBreaks(n.text).length;
+    q("rr-to-chars").disabled = !n.text;
+    q("rr-to-chars-hint").textContent = n.text
+      ? `Make characters: ${RR.describeNode(RR.textToChars(n))}, instead of exactly “${n.text}”.`
+      : "Type some text to split it or turn it into characters.";
+  }
+
+  function textToChars(n) {
+    const where = RR.find(pattern.items, n.id);
+    if (!where) return;
+    const c = RR.textToChars(n);
+    change(() => where.list.splice(where.index, 1, c));
+    select(c.id);
+  }
+
   function move(dir) {
     const at = RR.find(pattern.items, selected);
     const to = at.index + dir;
@@ -765,10 +802,19 @@
     if (n.type === "text") {
       body.push(h("div", { class: "rr-field" }, h("label", { for: "rr-text" }, "Text"),
         h("input", { id: "rr-text", type: "text", value: n.text, spellcheck: false, autocomplete: "off", "data-testid": "rr-text",
-          placeholder: "e.g. loc", oninput: (e) => change(() => { n.text = e.target.value; }, `text-${n.id}`),
+          placeholder: "e.g. loc", oninput: (e) => { change(() => { n.text = e.target.value; }, `text-${n.id}`); updateTextActions(n); },
           // Delete in an empty box removes the piece (it was probably added by mistake)
           onkeydown: (e) => { if (e.key === "Delete" && !e.target.value) { e.preventDefault(); removeSelected(); } } }),
         h("small", {}, "Matched exactly, letter for letter (case matters).")));
+      body.push(h("div", { class: "rr-field" }, h("label", {}, "Change"),
+        h("div", { class: "rr-row" },
+          h("button", { type: "button", class: "rr-small", "data-testid": "rr-split-cursor",
+            title: "Cut the text where the cursor is in the box above; selected letters become a piece of their own", onclick: () => splitAtCursor(n) }, "Split at cursor"),
+          h("button", { type: "button", class: "rr-small", "data-testid": "rr-split-parts",
+            title: "Cut between letters, digits and other characters: loc-01 becomes loc, - and 01", onclick: () => splitText(n, RR.textBreaks(n.text)) }, "Split into parts"),
+          h("button", { type: "button", class: "rr-small", "data-testid": "rr-to-chars",
+            title: "Any characters of the kinds in the text instead of exactly these, as many as it has", onclick: () => textToChars(n) }, "Make characters")),
+        h("small", { "data-testid": "rr-to-chars-hint" }, "")));
     } else if (n.type === "chars") {
       const box = (key, label) => h("label", { class: "rr-check" }, h("input", { type: "checkbox", checked: n[key], "data-testid": `rr-${key}`,
         onchange: (e) => change(() => { n[key] = e.target.checked; }) }), label);
@@ -848,6 +894,7 @@
         h("span", { class: "rr-spacer" }),
         h("button", { type: "button", class: "rr-small rr-danger", "data-testid": "rr-delete", onclick: removeSelected }, "Delete")));
     // only a Text piece takes the cursor: for others, keys like Delete should act on the piece
+    if (n.type === "text") updateTextActions(n);
     const first = n.type === "text" ? els.editor.querySelector("#rr-text") : null;
     if (focus && first) first.focus();
   }
@@ -885,7 +932,7 @@
 
   /** Draw a pasted regex. */
   function explain() {
-    const { pattern: built, notes, error } = RR.parse(els.input.value);
+    const { pattern: built, notes, error, source } = RR.parse(els.input.value);
     els.inputError.textContent = error || "";
     els.inputError.hidden = !error;
     els.inputSame.textContent = "";
@@ -894,8 +941,7 @@
     select(null);
     els.notes.replaceChildren(...notes.map((n) => h("li", {}, n)));
     const back = RR.toRegex(built);
-    const src = els.input.value.trim().replace(/^\/([\s\S]*)\/[a-z]*$/, "$1");
-    els.inputSame.textContent = back === src ? "The diagram gives back the same regex." : `The diagram writes it as ${back}`;
+    els.inputSame.textContent = back === source ? "The diagram gives back the same regex." : `The diagram writes it as ${back}`;
   }
 
   function learn() {
@@ -943,7 +989,7 @@
       sp.classList.add("rr-dragging-split");
       document.body.classList.add("rr-resizing");
       // the column's width when the drag started, plus how far the pointer has moved
-      const w0 = document.querySelector(".rr-area-piece").getBoundingClientRect().width, x0 = e.clientX;
+      const w0 = document.querySelector(".rr-col-left").getBoundingClientRect().width, x0 = e.clientX;
       const move = (ev) => {
         cancelAnimationFrame(frame);
         frame = requestAnimationFrame(() => setLeft(w0 + ev.clientX - x0, false));
@@ -967,7 +1013,7 @@
     });
     sp.addEventListener("keydown", (e) => {
       const step = e.shiftKey ? 64 : 16;
-      const now = document.querySelector(".rr-area-piece").getBoundingClientRect().width;
+      const now = document.querySelector(".rr-col-left").getBoundingClientRect().width;
       if (e.key === "ArrowLeft") { e.preventDefault(); setLeft(now - step, true); }
       if (e.key === "ArrowRight") { e.preventDefault(); setLeft(now + step, true); }
     });
@@ -999,6 +1045,8 @@
       learn();
     });
     for (const t of ["examples", "try"]) document.getElementById(`rr-tab-${t}`).addEventListener("click", () => showTab(t));
+    // a menu sits on the page, not in a column: when its column scrolls it would be left behind, so it closes
+    for (const col of document.querySelectorAll(".rr-col")) col.addEventListener("scroll", closeMenu, { passive: true });
     initSplitter();
     els.new.addEventListener("click", () => { change(() => { pattern = RR.presets.Empty(); }); select(null); });
     els.whole.addEventListener("change", () => change(() => { pattern.whole = els.whole.checked; }));
