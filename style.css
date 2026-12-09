@@ -1,9 +1,9 @@
 :root {
   --bg: #1e1f22; --panel: #2b2d30; --raised: #393b40; --fg: #dfe1e5; --muted: #9da0a8; --border: #43454a;
   --track: #8c8f96; --ghost: #5a5d63; --accent: #3574f0;
-  --text: #3574f0; --chars: #3fb950; --any: #d29922; --choice: #a371f7; --group: #2aacb8; --danger: #e5534b; --look: #db6d28; --raw: #8b949e;
+  --text: #3574f0; --chars: #3fb950; --any: #d29922; --choice: #a371f7; --group: #2aacb8; --danger: #e5534b; --look: #db6d28; --raw: #8b949e; --link: #db61a2;
   --fill: 0.16;
-  --piece-h: 29rem; /* the selected-piece pane: as tall as its tallest content (a named group, measured: 405px) */
+  --piece-h: 31rem; /* the selected-piece pane: as tall as its tallest content (a named group, measured: 405px) */
   color-scheme: dark;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px;
 }
@@ -144,6 +144,17 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
 .rr-named .rr-choice-frame { stroke-dasharray: none; stroke-opacity: 0.9; fill: color-mix(in srgb, var(--group) 10%, transparent); }
 .rr-look .rr-choice-frame { fill: color-mix(in srgb, var(--look) 7%, transparent); stroke: var(--look); stroke-dasharray: 6 4; }
 .rr-look .rr-choice-tab { fill: var(--look); }
+.rr-edge rect { stroke: var(--raw); stroke-width: 2; fill: var(--panel); }
+.rr-edge text { fill: var(--muted); font-style: italic; }
+/* "same text again": dotted like the group it repeats, with a dotted line back to it */
+.rr-ref rect { stroke: var(--link); stroke-dasharray: 2 3; fill: color-mix(in srgb, var(--link) 14%, var(--panel)); }
+.rr-ref.rr-broken rect { stroke: var(--danger); }
+.rr-linked .rr-choice-frame { stroke: var(--link); stroke-dasharray: 2 3; stroke-opacity: 1; stroke-width: 1.5;
+  fill: color-mix(in srgb, var(--link) 10%, transparent); }
+.rr-linked .rr-choice-tab { fill: var(--link); }
+.rr-link-line { fill: none; stroke: var(--link); stroke-width: 1.5; stroke-dasharray: 2 3; }
+.rr-link-end { fill: var(--link); }
+.rr-link-label { fill: var(--link); font-size: 10.5px; text-anchor: middle; font-style: italic; }
 .rr-raw rect { stroke: var(--raw); fill: color-mix(in srgb, var(--raw) calc(var(--fill) * 100%), var(--panel)); }
 .rr-chars.rr-not rect { stroke-dasharray: 4 3; stroke: var(--danger); }
 .rr-kind-raw { border-color: var(--raw); }
@@ -193,6 +204,7 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
 .rr-editor-head { display: flex; gap: 0.5rem; align-items: baseline; }
 .rr-kind { padding: 0 0.45rem; border-radius: 4px; border-left: 3px solid var(--choice); }
 .rr-kind-text { border-color: var(--text); } .rr-kind-chars { border-color: var(--chars); } .rr-kind-any { border-color: var(--any); } .rr-kind-group { border-color: var(--group); }
+.rr-kind-edge { border-color: var(--raw); } .rr-kind-ref { border-color: var(--link); } .rr-kind-raw { border-color: var(--raw); }
 .rr-editor-body { display: grid; grid-template-columns: minmax(4.5rem, max-content) minmax(0, 1fr); gap: 0.55rem 0.8rem; align-items: start; }
 .rr-editor-body > * { grid-column: 1 / -1; }
 .rr-editor-body > .rr-field { display: grid; grid-template-columns: subgrid; row-gap: 0.3rem; align-items: center; }

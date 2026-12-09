@@ -20,7 +20,9 @@
   RR.syncIds = (pattern) => walk(pattern.items, (n) => { const k = +String(n.id).slice(1); if (k >= nextId) nextId = k + 1; });
 
   RR.make = function (type, fields) {
+    if (type === "check") return RR.make("group", Object.assign({ look: "ahead" }, fields || {}));
     const base = { id: RR.newId(), type, min: 1, max: 1 };
+    if (type === "edge") base.at = "start";
     if (type === "text") base.text = "";
     if (type === "choice") base.options = [[RR.make("text")], [RR.make("text")]];
     if (type === "group") base.items = [];
@@ -52,6 +54,11 @@
   const escText = (s) => s.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
   const CTRL = { "\t": "\\t", "\n": "\\n", "\r": "\\r", "\f": "\\f", "\v": "\\v" };
   const escClass = (s) => s.replace(/[\\\]^[-]/g, "\\$&").replace(/[\t\n\r\f\v]/g, (c) => CTRL[c]);
+  /** Places that match no characters: the start or end of the text, a word boundary. */
+  RR.EDGES = { start: ["^", "the start of the text", "start of text"], end: ["$", "the end of the text", "end of text"],
+    word: ["\\b", "a word boundary", "word edge"], notWord: ["\\B", "not a word boundary", "not a word edge"] };
+  /** Pieces that are never repeated: checks and edges. */
+  RR.fixed = (n) => n.type === "edge" || (n.type === "group" && !!n.look);
   RR.LOOKS = { ahead: ["(?=", "followed by"], notAhead: ["(?!", "not followed by"], behind: ["(?<=", "just after"], notBehind: ["(?<!", "not just after"] };
 
   RR.quantifier = function (min, max) {
@@ -105,6 +112,30 @@
   // One character, an escaped character, a class or a group: a quantifier can follow it directly.
   const ATOMIC = /^(?:\\.|[^\\[\](){}|?*+^$]|\[(?:\\.|[^\]\\])*\]|\((?:\?:)?[^()]*\))$/;
 
+  // Capture groups are numbered in the order they open; a "same text again" piece points at one by id. While the regex
+  // is written, `numbers` holds the numbers (id -> n); in `named` mode (for colouring) every capture gets a name.
+  let numbers = new Map(), named = false, targets = null;
+  /** The group a "same text again" piece points at (in the pattern last written out), or null if it has gone. */
+  function refTarget(n) {
+    if (!targets) return null;
+    if (targets.name && n.to === "pattern") return { id: "pattern", name: targets.name };
+    const at = RR.find(targets.items, n.to);
+    return at && at.node.type === "group" && !at.node.look && (at.node.name || at.node.capture) ? at.node : null;
+  }
+  RR.refTarget = (pattern, n) => { const keep = targets; targets = pattern; const t = refTarget(n); targets = keep; return t; };
+  RR.captures = function (pattern) {
+    const out = [];
+    walk(pattern.items, (n) => { if (n.type === "group" && !n.look && (n.name || n.capture)) out.push(n); });
+    return out;
+  };
+  function number(pattern) {
+    numbers = new Map();
+    RR.captures(pattern).forEach((n, i) => numbers.set(n.id, i + 1 + (pattern.name ? 1 : 0)));
+    return numbers;
+  }
+  RR.numbers = (pattern) => new Map(number(pattern));
+  const SECTION_NAME = (id) => `rr_c${id}`;
+
   /** {re, atomic}: atomic means a quantifier can follow it directly. */
   function core(n) {
     if (n.type === "text") {
@@ -114,11 +145,19 @@
     if (n.type === "chars") return { re: charClass(n), atomic: true };
     if (n.type === "any") return { re: ".", atomic: true };
     if (n.type === "raw") return { re: n.re || "", atomic: ATOMIC.test(n.re || "") };
+    if (n.type === "edge") return { re: (RR.EDGES[n.at] || RR.EDGES.start)[0], atomic: true };
+    if (n.type === "ref") {
+      const target = refTarget(n);
+      if (!target) return { re: "", atomic: true };
+      if (target.name) return { re: `\\k<${target.name}>`, atomic: true };
+      if (named) return { re: `\\k<${SECTION_NAME(target.id)}>`, atomic: true };
+      return { re: `\\${numbers.get(target.id) || 1}`, atomic: true };
+    }
     if (n.type === "group") {
       const re = RR.toRegexBody(n.items);
       if (n.look && RR.LOOKS[n.look]) return { re: `${RR.LOOKS[n.look][0]}${re})`, atomic: true };
       if (n.name) return { re: `(?<${n.name}>${re})`, atomic: true };
-      if (n.capture) return { re: `(${re})`, atomic: true };
+      if (n.capture) return { re: named ? `(?<${SECTION_NAME(n.id)}>${re})` : `(${re})`, atomic: true };
       return { re, atomic: ATOMIC.test(re) };
     }
     const alts = n.options.map(RR.toRegexBody);
@@ -137,16 +176,19 @@
   RR.nodeRegex = function (n) {
     const c = core(n);
     if (c.re === "") return "";
-    if (n.type === "group" && n.look) return c.re; // a check is not repeated
+    if (RR.fixed(n)) return c.re; // a check or an edge is not repeated
     const { min, max } = RR.effectiveRepeat(n);
     const q = RR.quantifier(min, max);
     if (!q) return c.re;
-    return (c.atomic ? c.re : `(?:${c.re})`) + q;
+    return (c.atomic ? c.re : `(?:${c.re})`) + q + (n.lazy && min !== max ? "?" : "");
   };
 
-  RR.toRegexBody = (items) => items.map(RR.nodeRegex).join("");
+  // \1 then a digit would read as \10: keep them apart
+  RR.toRegexBody = (items) => items.map(RR.nodeRegex).reduce((out, f) => out + (/\\[1-9]\d*$/.test(out) && /^\d/.test(f) ? "(?:)" : "") + f, "");
 
   RR.toRegex = function (pattern) {
+    number(pattern);
+    targets = pattern;
     let body = RR.toRegexBody(pattern.items);
     if (pattern.name) body = `(?<${pattern.name}>${body})`;
     return pattern.whole ? `^${body}$` : body;
@@ -185,12 +227,14 @@
     const { min, max } = RR.effectiveRepeat(n);
     const count = RR.countPhrase(min, max);
     let what;
+    if (n.type === "edge") return `(${(RR.EDGES[n.at] || RR.EDGES.start)[1]})`;
     if (n.type === "group" && n.look) {
       const inner = RR.describe(n.items);
       return `(${RR.LOOKS[n.look][1]} ${n.items.length > 1 ? `(${inner})` : inner || "nothing"}, which is checked but not part of the match)`;
     }
     if (n.type === "text") what = n.text ? quote(n.text) : "(nothing yet)";
     else if (n.type === "raw") what = RR.rawMeaning(n.re);
+    else if (n.type === "ref") what = `the same text as ${RR.groupName(refTarget(n))} matched`;
     else if (n.type === "any") what = min === 1 && max === 1 ? "any character" : "characters of any kind";
     else if (n.type === "chars") {
       const names = setNames(n);
@@ -202,21 +246,27 @@
       const inner = RR.describe(n.items);
       what = !n.items.length ? "(an empty group)" : n.items.length === 1 && !n.name ? inner : `(${inner})`;
       if (n.name) what += ` saved as "${n.name}"`;
+      else if (n.capture) what += ` captured as group ${numbers.get(n.id) || "?"}`;
     } else {
       const alts = n.options.map((o) => RR.describe(o)).filter((d) => d);
       what = alts.length ? `one of ${alts.join(" or ")}` : "(no options yet)";
     }
     if (!count) return what;
-    if (count === "optionally") return `optionally ${what}`;
-    if (n.type === "text" || n.type === "choice" || n.type === "group") return `${what} ${count === "any number of" ? "any number of times" : count + " times"}`;
-    return `${count} ${what}`;
+    const lazy = n.lazy && min !== max ? " (as few as possible)" : "";
+    if (count === "optionally") return `optionally ${what}${lazy}`;
+    if (n.type === "text" || n.type === "choice" || n.type === "group" || n.type === "ref") return `${what} ${count === "any number of" ? "any number of times" : count + " times"}${lazy}`;
+    return `${count} ${what}${lazy}`;
   };
+
+  /** How a capture is called in words: "group 1" or "subnet"; "a group that has been removed" when it has gone. */
+  RR.groupName = (g) => (!g ? "a group that has been removed" : g.name ? `"${g.name}"` : `group ${numbers.get(g.id) || "?"}`);
 
   /** "\"loc\", then \"-\", then one of \"abc\" or \"def\"" */
   RR.describe = (items) => items.map(RR.describeNode).join(", then ");
 
   RR.sentence = function (pattern) {
     if (!pattern.items.length) return "Nothing yet: click + to add the first piece.";
+    number(pattern); targets = pattern;
     const body = RR.describe(pattern.items);
     return pattern.whole ? `The whole value is ${body}.` : `Finds ${body}, anywhere in the text.`;
   };
@@ -242,6 +292,7 @@
     return s + (n.extra || "");
   }
 
+  let caught = new Map(); // what each capture last matched, for "same text again"
   function genItems(items, rand) {
     return items.map((n) => genNode(n, rand)).join("");
   }
@@ -257,8 +308,14 @@
       else if (n.type === "chars") {
         const p = n.not ? Array.from(ANY_POOL).filter((c) => !pool(n).includes(c)).join("") : pool(n);
         if (p) out += p[Math.floor(rand() * p.length)];
-      } else if (n.type === "raw") break;                      // no example for it
-      else if (n.type === "group") { if (n.look) break; out += genItems(n.items, rand); } // a check adds no characters
+      } else if (n.type === "raw" || n.type === "edge") break;  // no characters (or no example) for it
+      else if (n.type === "ref") out += caught.get(n.to) || "";
+      else if (n.type === "group") {
+        if (n.look) break;                                      // a check adds no characters
+        const text = genItems(n.items, rand);
+        if (n.name || n.capture) caught.set(n.id, text);
+        out += text;
+      }
       else {
         const filled = n.options.filter((o) => RR.toRegexBody(o) !== "");
         if (filled.length) out += genItems(filled[Math.floor(rand() * filled.length)], rand);
@@ -271,7 +328,7 @@
   RR.examples = function (pattern, count, rand) {
     const r = rand || Math.random;
     const seen = new Set();
-    for (let tries = 0; tries < count * 20 && seen.size < count; tries++) seen.add(genItems(pattern.items, r));
+    for (let tries = 0; tries < count * 20 && seen.size < count; tries++) { caught = new Map(); seen.add(genItems(pattern.items, r)); }
     return Array.from(seen);
   };
 
@@ -500,7 +557,10 @@
       {re (with indices), groups: [name per piece, or null when the piece is empty]} or null when that cannot be
       done safely (back references count groups, and extra groups would shift them). */
   RR.sectionRegex = function (pattern) {
-    const frags = pattern.items.map(RR.nodeRegex);
+    // the extra groups would shift the numbers of captures: here every capture gets a name, and \1 becomes \k<name>
+    number(pattern); targets = pattern; named = true;
+    let frags;
+    try { frags = pattern.items.map(RR.nodeRegex); } finally { named = false; }
     if (frags.some((f) => /\\[1-9]/.test(f))) return null;
     const groups = frags.map((f, i) => (f ? `rr_s${i}` : null));
     const body = frags.map((f, i) => (f ? `(?<${groups[i]}>${f})` : "")).join("");
@@ -553,6 +613,8 @@
     try { new RegExp(src); } catch (e) { return { pattern: null, notes, error: `Not a valid regex: ${e.message.replace(/^Invalid regular expression: /, "")}` }; }
     let i = 0;
     const backrefs = /\\[1-9]/.test(src.replace(/\\\\/g, "")); // a numbered group is then kept as a capture
+    const captures = [];   // capture groups in the order they open (null: one not kept as a group)
+    const refs = [];       // "same text again" pieces, pointed at their group at the end
     const seen = new Set();
     const note = (key, text) => { if (!seen.has(key)) { seen.add(key); notes.push(text); } };
     const peek = (k = 0) => src[i + k];
@@ -576,7 +638,11 @@
           if (n.type === "group" && n.look) note("look-q", "A repeated check (?=…) is the same as checking once.");
           else if (n.min !== 1 || n.max !== 1) atom = [RR.make("group", { items: atom, min: q.min, max: q.max })];
           else Object.assign(n, { min: q.min, max: q.max });
-          if (q.lazy) note("lazy", `"${src.slice(start, i)}": the ? that makes a repeat lazy (as few as possible) changes what a search picks, not which values match; it is not shown.`);
+          const held = atom[0];
+          if (q.lazy && !RR.fixed(held) && held.min !== held.max) {
+            held.lazy = true;
+            note("lazy", `"${src.slice(start, i)}": the ? after a repeat makes it lazy: as few as possible. It does not change which values match, but it can change which part of a longer text is picked (and so what a group captures).`);
+          }
         }
         items.push(...atom);
       }
@@ -616,10 +682,7 @@
       if (c === "(") return groupAt();
       if (c === "[") return [classAt()];
       if (c === ".") return [RR.make("any")];
-      if (c === "^" || c === "$") {
-        note("anchor", `${c} (the ${c === "^" ? "start" : "end"} of the text) in the middle of the regex is kept as written.`);
-        return [RR.make("raw", { re: c })];
-      }
+      if (c === "^" || c === "$") return [RR.make("edge", { at: c === "^" ? "start" : "end" })];
       if (c === "\\") return [escapeAt(false)];
       return [RR.make("text", { text: c })];
     }
@@ -646,6 +709,7 @@
         note(`raw${src.slice(begin, j)}`, `${src.slice(begin, j)} is kept as written.`);
         return [RR.make("raw", { re: src.slice(begin, j) })];
       }
+      const slot = !look && (name || !plain) ? captures.push(null) - 1 : -1; // numbered in the order they open
       const options = alternatives();
       eat(")");
       let items = options.length > 1 ? [RR.make("choice", { options: tidyOptions(options) })] : options[0];
@@ -655,11 +719,11 @@
       }
       if (name) {
         note(`name${name}`, `(?<${name}>…) saves what it matches under the name "${name}".`);
-        return [RR.make("group", { name, items })];
+        return [(captures[slot] = RR.make("group", { name, items }))];
       }
       if (!plain && backrefs) {
-        note("captured", "( … ) is kept as a numbered capture, because a \\1 … refers back to it.");
-        return [RR.make("group", { capture: true, items })];
+        note("captured", "( … ) is kept as a numbered capture (group 1, 2 …), because a \\1 … refers back to it.");
+        return [(captures[slot] = RR.make("group", { capture: true, items }))];
       }
       if (!plain) note("numbered", "A numbered capture group ( … ) is drawn as a plain group: it matches the same.");
       return items; // the group only kept them together: a quantifier after it groups them again
@@ -685,20 +749,24 @@
       if (c === "x" && /^[0-9A-Fa-f]{2}/.test(src.slice(i))) { i += 2; return RR.make("text", { text: String.fromCharCode(parseInt(src.slice(i - 2, i), 16)) }); }
       if (c === "u" && /^[0-9A-Fa-f]{4}/.test(src.slice(i))) { i += 4; return RR.make("text", { text: String.fromCharCode(parseInt(src.slice(i - 4, i), 16)) }); }
       if (!inClass && (c === "b" || c === "B")) {
-        note(`b${c}`, c === "b" ? "\\b (a word boundary: between a letter, digit or _ and anything else) is kept as written." : "\\B (not a word boundary) is kept as written.");
-        return RR.make("raw", { re: `\\${c}` });
+        if (c === "b") note("b", "\\b is a word boundary: between a letter, digit or _ and anything else.");
+        return RR.make("edge", { at: c === "b" ? "word" : "notWord" });
       }
       if (!inClass && /[1-9]/.test(c)) {
         let ref = c;
         while (/[0-9]/.test(peek() || "")) ref += src[i++];
-        note(`ref${ref}`, `\\${ref} (the same text as capture group ${ref} matched) is kept as written.`);
-        return RR.make("raw", { re: `\\${ref}` });
+        note(`ref${ref}`, `\\${ref} means the same text as capture group ${ref} matched: drawn as "same as group ${ref}", with a dotted line back to the group.`);
+        const n = RR.make("ref", { to: null });
+        refs.push({ n, num: +ref, written: `\\${ref}` });
+        return n;
       }
       if (!inClass && c === "k" && /^<[A-Za-z_][A-Za-z0-9_]*>/.test(src.slice(i))) {
         const m = /^<[A-Za-z_][A-Za-z0-9_]*>/.exec(src.slice(i));
         i += m[0].length;
-        note(`k${m[0]}`, `\\k${m[0]} (the same text as the named group matched) is kept as written.`);
-        return RR.make("raw", { re: `\\k${m[0]}` });
+        note(`k${m[0]}`, `\\k${m[0]} means the same text as the group "${m[0].slice(1, -1)}" matched.`);
+        const n = RR.make("ref", { to: null });
+        refs.push({ n, name: m[0].slice(1, -1), written: `\\k${m[0]}` });
+        return n;
       }
       if (inClass && c === "b") return RR.make("text", { text: "\b" });
       return RR.make("text", { text: c }); // \. \- \\ …: the character itself
@@ -751,16 +819,21 @@
     items = options.length > 1 ? [RR.make("choice", { options: tidyOptions(options) })] : options[0];
     let whole = false;
     // ^…$ around everything: the whole value
-    const isRaw = (n, re) => n && n.type === "raw" && n.re === re;
-    if (isRaw(items[0], "^") && isRaw(items[items.length - 1], "$") && items.length >= 2) {
+    // point each \1 or \k<name> at its group; one that points at nothing stays as written
+    for (const r of refs) {
+      const g = r.name ? captures.find((c) => c && c.name === r.name) : captures[r.num - 1];
+      if (g) r.n.to = g.id;
+      else { r.n.type = "raw"; r.n.re = r.written; delete r.n.to; }
+    }
+    const isEdge = (n, at) => n && n.type === "edge" && n.at === at;
+    if (isEdge(items[0], "start") && isEdge(items[items.length - 1], "end") && items.length >= 2) {
       items = items.slice(1, -1);
       whole = true;
-      seen.delete("anchor"); const k = notes.findIndex((t) => t.startsWith("^ (the start") || t.startsWith("$ (the end"));
-      if (k >= 0) notes.splice(k, 1);
       notes.unshift("^ … $: the whole value must match, not just part of it.");
     }
     let name = "";
-    if (items.length === 1 && items[0].type === "group" && items[0].name && items[0].min === 1 && items[0].max === 1) {
+    const pointedAt = (g) => refs.some((r) => r.n.to === g.id);
+    if (items.length === 1 && items[0].type === "group" && items[0].name && items[0].min === 1 && items[0].max === 1 && !pointedAt(items[0])) {
       name = items[0].name; items = items[0].items;
     }
     return { pattern: { whole, name, items }, notes, error: null };

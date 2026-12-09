@@ -472,6 +472,12 @@ TENANT = r"(?<![\w.@-])(?<tenant_name>[a-z0-9][a-z0-9-]{0,62})\.onmicrosoft\.com
     r"(?=.*[0-9])[A-Z][a-z]+",
     r"a(?:bc)*d?",
     r"[\w.-]+@[\w-]+\.com",
+    r"^(?=[A-Z0-9][A-Z0-9@._%+-]{5,20}$)[A-Z0-9._%+-]{1,64}@(?:(?=[A-Z0-9-]{1,63}\.)[A-Z0-9]+(?:-[A-Z0-9]+)*\.){1,8}[A-Z]{2,63}$",
+    r'(?:resource|data)\s+"azurerm_synapse_workspace"\s+"[^"]+"\s*\{[^}]*?(?<![\w-])name\s*=\s*"(?<synapse_workspace>[^"\n]+)"',
+    r"""(?<![\w-])["']?subnet[_-]?name["']?\s*(?:=>|=|:)\s*(["'])(?<subnet>[^"'\n]+)\1""",
+    r"a+?b{2,5}?c??",                    # lazy repeats are kept
+    r"(?:\bab\B|^c$)",
+    r"(?<q>[a-z])x\k<q>",
 ])
 def test_a_regex_draws_and_gives_itself_back(rr, source):
     result = call(rr, "RR.parse(args[0])", source)
@@ -645,7 +651,78 @@ def test_the_insert_menu_puts_containers_below_a_line_with_samples(rr):
     rr.get_by_test_id("rr-plus").first.click()
     menu = rr.get_by_test_id("rr-insert-menu")
     order = menu.evaluate("m => Array.from(m.querySelectorAll('button, hr')).map(e => e.dataset.testid || e.tagName)")
-    assert order == ["rr-insert-text", "rr-insert-chars", "rr-insert-any", "HR", "rr-insert-choice", "rr-insert-group"]
-    expect(menu.locator("button .rr-sample")).to_have_count(5)        # a sample drawing beside each
+    assert order == ["rr-insert-text", "rr-insert-chars", "rr-insert-any", "HR", "rr-insert-choice", "rr-insert-group",
+                     "HR", "rr-insert-check", "rr-insert-edge"]          # no "Same text again": nothing is captured yet
+    expect(menu.locator("button .rr-sample")).to_have_count(7)        # a sample drawing beside each
     sample, words = (menu.get_by_test_id("rr-insert-text").locator(sel).bounding_box() for sel in [".rr-sample", ".rr-menu-words"])
     assert sample["x"] > words["x"] + words["width"] - 1                # on the right
+
+
+# --- checks, edges, back references, lazy repeats ----------------------------------------------------
+
+QUOTED = r"""(["'])(?<value>[^"'\n]+)\1"""
+
+
+def test_a_back_reference_points_at_its_group(rr):
+    p = call(rr, "RR.parse(args[0]).pattern", QUOTED)
+    quote, value, ref = p["items"]
+    assert quote["capture"] and value["name"] == "value"
+    assert ref["type"] == "ref" and ref["to"] == quote["id"]
+
+
+def test_a_back_reference_is_drawn_with_a_dotted_line_to_its_group(rr):
+    rr.get_by_test_id("rr-input").fill(QUOTED)
+    rr.get_by_test_id("rr-explain-go").click()
+    assert regex(rr) == QUOTED
+    link = rr.get_by_test_id("rr-link")
+    expect(link).to_have_count(1)
+    expect(link).to_contain_text("same text as group 1")
+    group = rr.locator(f'[data-testid=rr-group][data-id="{link.get_attribute("data-to")}"]')
+    expect(group).to_have_class(re.compile("rr-linked"))
+    expect(group.get_by_test_id("rr-group-tab")).to_contain_text("group 1 (captured)")
+    expect(rr.locator("[data-type=ref]")).to_contain_text("same as group 1")
+    # every example closes with the quote it opened with, and the colours still work
+    values = rr.get_by_test_id("rr-example").all_inner_texts()
+    assert values
+    for value in values:
+        assert value[0] == value[-1] and value[0] in "\"'"
+    expect(rr.get_by_test_id("rr-example").first.locator("span.rr-sec")).to_have_count(3)
+
+
+def test_naming_the_group_turns_the_reference_into_a_named_one(rr):
+    rr.get_by_test_id("rr-input").fill(QUOTED)
+    rr.get_by_test_id("rr-explain-go").click()
+    rr.get_by_test_id("rr-group-tab").first.click()
+    rr.get_by_test_id("rr-group-name").fill("q")
+    assert regex(rr) == r"""(?<q>["'])(?<value>[^"'\n]+)\k<q>"""
+    expect(rr.get_by_test_id("rr-link")).to_contain_text('same text as "q"')
+
+
+def test_the_menu_adds_a_check_an_edge_and_same_text_again(rr):
+    start_empty(rr)
+    rr.locator("#rr-whole").uncheck()
+    rr.get_by_test_id("rr-plus").first.click()
+    rr.get_by_test_id("rr-insert-edge").click()
+    assert regex(rr) == "^"
+    rr.get_by_test_id("rr-edge").select_option("word")
+    assert regex(rr) == r"\b"
+    rr.get_by_test_id("rr-plus").last.click()
+    rr.get_by_test_id("rr-insert-check").click()
+    expect(rr.get_by_test_id("rr-look")).to_have_value("ahead")
+    assert regex(rr) == r"\b(?=)"
+    rr.get_by_test_id("rr-input").fill("(?<x>a)b")
+    rr.get_by_test_id("rr-explain-go").click()
+    rr.get_by_test_id("rr-plus").last.click()
+    rr.get_by_test_id("rr-insert-ref").click()                        # offered now that a group is saved
+    assert regex(rr) == r"(?<x>a)b\k<x>"
+
+
+def test_a_repeat_can_be_made_lazy(rr):
+    rr.get_by_test_id("rr-input").fill("a[0-9]{1,3}b")
+    rr.get_by_test_id("rr-explain-go").click()
+    rr.locator("[data-type=chars]").click()
+    rr.get_by_test_id("rr-lazy").check()
+    assert regex(rr) == "a[0-9]{1,3}?b"
+    expect(rr.get_by_test_id("rr-repeat")).to_contain_text("fewest")
+    rr.get_by_test_id("rr-lazy").uncheck()
+    assert regex(rr) == "a[0-9]{1,3}b"

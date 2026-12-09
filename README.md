@@ -41,7 +41,15 @@ The page is laid out as:
 
 - The track runs from **start** (left) to **end** (right). Click a grey **+** to add a piece there:
   **Text** (exact letters), **One of…** (choose between options; each option is its own little track, and the
-  grey **+ option** branch adds another), **Characters** (a–z, A–Z, 0–9 and/or extra characters) or **Any character**.
+  grey **+ option** branch adds another), **Characters** (a–z, A–Z, 0–9 and/or extra characters) or **Any character**;
+  below a line, **Check…** (what must or must not come next or just before, matching no characters), **Start / end**
+  (`^`, `$`, a word boundary `\b` or `\B`) and, once a group is saved or captured, **Same text again** (`\1`,
+  `\k<name>`).
+- **Same text again** is drawn as a pink dotted box ("same as group 1"), and a dotted line runs from it back to its
+  group, which gets the same dotted pink frame and "group 1 (captured)" tab. Naming the group turns `\1` into
+  `\k<name>`.
+- A repeat can be made **as few as possible** (lazy: `*?`, `{1,5}?`): which values match stays the same, but in a
+  longer text it can change which part is picked and so what a group saves. The loop says "fewest".
 - Click a piece to edit it in the **Selected piece** pane, in plain words: its text or characters, and **how many times** (once, optional, exactly N,
   between N and M, at least N, any number). The pane shows the regex for that piece as context; optional pieces get a
   bypass line over them and repeated ones a loop under them.
@@ -52,8 +60,9 @@ The page is laid out as:
   It is drawn as a diagram you can then change, with notes on what each unusual part means. Named groups
   `(?<name>…)` become a group "saved as name" (its name can be changed or cleared in the Selected piece pane);
   look-arounds `(?=…)` `(?!…)` `(?<=…)` `(?<!…)` become a dashed orange "check" group that matches no characters;
-  `[^…]`, `\w`, `\d`, `\s` and ranges like `a-f` become Characters. What has no piece of its own (`\b`, `\1`,
-  inline flags …) is kept as a grey Regex piece, written as it was. The pane says whether the diagram gives back
+  `[^…]`, `\w`, `\d`, `\s` and ranges like `a-f` become Characters. `^` / `$` inside the regex and `\b` become Start / end
+  pieces, `\1` / `\k<name>` Same text again, and lazy repeats stay lazy. What has no piece of its own (inline flags
+  …) is kept as a grey Regex piece, written as it was. The pane says whether the diagram gives back
   the same regex, or how it writes it (`\d` as `[0-9]`, for example). An invalid regex is reported and the diagram
   left alone.
 - **From values**: paste or drop real values (one per line, or a text file) and **Build from these values**. Each
