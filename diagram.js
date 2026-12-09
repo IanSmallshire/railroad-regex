@@ -1395,6 +1395,7 @@
       if (make) { change(() => { pattern = make(); }); select(null); }
     });
     for (const e of document.querySelectorAll("[data-testid=rr-version], [data-testid=rr-about-version]")) e.textContent = `v${RR.VERSION}`;
+    document.querySelector("[data-testid=rr-logo]").src = document.querySelector("link[rel=icon]").href; // one picture for both
     initDownload();
     // Help: the About & help dialog (Escape or a click outside it closes it)
     const about = document.getElementById("rr-about");

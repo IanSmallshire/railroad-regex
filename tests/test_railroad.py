@@ -1198,3 +1198,12 @@ def test_the_page_has_a_favicon_inside_it(rr):
     size = rr.evaluate("""href => new Promise((ok) => { const i = new Image(); i.onload = () => ok([i.naturalWidth, i.naturalHeight]);
         i.onerror = () => ok(null); i.src = href; })""", href)
     assert size and size[0] > 0
+
+
+def test_a_larger_icon_is_at_the_top_left(rr):
+    logo = rr.get_by_test_id("rr-logo")
+    assert logo.get_attribute("src") == rr.locator("link[rel=icon]").get_attribute("href")   # the favicon itself
+    assert logo.evaluate("i => i.complete && i.naturalWidth > 0")
+    b, title = logo.bounding_box(), rr.locator(".rr-header h1").bounding_box()
+    assert b["x"] < 40 and b["y"] < 40 and b["width"] >= 40                 # top left, bigger than a favicon
+    assert b["x"] + b["width"] <= title["x"]                                # before the title

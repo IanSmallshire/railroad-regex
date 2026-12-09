@@ -33,7 +33,8 @@ and a long diagram scrolls without moving the left column. On a narrow screen it
 - **⬇ Download page** (top right, only when the page is served over http or https): saves `railroad-regex-vX.Y.Z.html`,
   one file with the style sheet and scripts written into it, which works offline when opened from disk. Your
   diagram is not included. From a file the button is hidden: it is already saved.
-- The **favicon** (a track with a piece and a bypass) is an SVG inside the page, so a downloaded copy keeps it.
+- The **favicon** (a track with a piece and a bypass) is an SVG inside the page, so a downloaded copy keeps it; a
+  larger copy of it sits at the top left, before the title.
 - **Help** (green, top right): who wrote it and why, the source and licence, and a short how-to. Escape or a click
   outside closes it.
 - **Start**: **New** (an empty diagram), **Examples…** (ready-made patterns), Undo / Redo.

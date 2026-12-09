@@ -18,7 +18,8 @@ button { cursor: pointer; }
 button:disabled { opacity: 0.45; cursor: default; }
 code, .rr-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 
-.rr-header { padding: 0.8rem 1.2rem 0.4rem; display: flex; align-items: flex-start; gap: 1rem; }
+.rr-header { padding: 0.8rem 1.2rem 0.4rem; display: flex; align-items: flex-start; gap: 0.8rem; }
+.rr-logo { flex-shrink: 0; width: 44px; height: 44px; margin-top: 0.1rem; }
 .rr-header-text { flex: 1; min-width: 0; }
 .rr-version { font-size: 0.8rem; font-weight: 400; color: var(--muted); margin-left: 0.3rem; }
 .rr-download { margin-top: 0.1rem; }
