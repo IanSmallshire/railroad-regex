@@ -21,7 +21,6 @@ code, .rr-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, mon
 .rr-header { padding: 0.8rem 1.2rem 0.4rem; }
 .rr-header h1 { margin: 0; font-size: 1.25rem; }
 .rr-header p { margin: 0.3rem 0 0.6rem; color: var(--muted); }
-.rr-tag { font-size: 0.7rem; vertical-align: middle; padding: 0.1rem 0.45rem; border-radius: 9px; background: var(--any); color: #000; }
 .rr-row { display: flex; gap: 0.4rem; align-items: center; flex-wrap: wrap; }
 .rr-spacer { flex: 1; }
 

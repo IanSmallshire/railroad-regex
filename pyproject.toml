@@ -1,0 +1,23 @@
+[project]
+name = "railroad-regex"
+version = "0.1.0"
+description = "Design a regex as a railroad diagram: a single offline HTML page."
+requires-python = ">=3.11"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "pytest>=9.0",
+    "pytest-playwright>=0.10",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+filterwarnings = [
+    # raised from inside pytest-playwright, not our code
+    "ignore:Session-scoped fixtures defined as instance methods:pytest.PytestRemovedIn10Warning",
+]

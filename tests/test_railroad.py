@@ -1,4 +1,4 @@
-"""experiments/railroad: build a regex from a railroad diagram without writing regex."""
+"""Railroad regex builder: build a regex from a railroad diagram without writing regex."""
 
 import re
 from pathlib import Path
@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import expect
 
-PAGE = (Path(__file__).resolve().parents[2] / "experiments" / "railroad" / "index.html").as_uri()
+PAGE = (Path(__file__).resolve().parents[1] / "index.html").as_uri()
 
 
 @pytest.fixture
@@ -414,7 +414,7 @@ def test_insert_an_empty_group(rr):
     expect(rr.get_by_test_id("rr-editor")).to_contain_text("An empty group")
 
 
-NAMES = (Path(__file__).resolve().parents[1] / "fixtures" / "railroad-names.txt").read_text().splitlines()  # made-up names
+NAMES = (Path(__file__).resolve().parent / "fixtures" / "railroad-names.txt").read_text().splitlines()  # made-up names
 
 
 def test_a_sometimes_missing_delimiter_is_optional_not_a_second_copy(rr):

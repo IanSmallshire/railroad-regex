@@ -1,11 +1,13 @@
-# Experiments
+# Railroad regex builder
 
-Ideas tried out on their own pages before anything goes into the app. Nothing here is built into
-`dist/azureanon.html`. `./serve.sh` serves them at `/experiments/<name>/`; each page also opens straight from disk.
+Design a regex as a railroad diagram, without writing regex: build it piece by piece, from example values, or by
+decoding an existing regex. A single offline page with no dependencies: open `index.html` straight from disk, or
+`./serve.sh` to serve it on the LAN (port 9081). It was made for writing detection rules for AzureAnon, where a capture
+name is the category a match is added to.
 
-## railroad: build a regex from a diagram
+Tests: `uv sync && .venv/bin/python -m playwright install chromium && .venv/bin/python -m pytest`.
 
-`railroad/index.html`: design a naming pattern as a railroad diagram, without writing regex.
+## The page
 
 The page is laid out as:
 
@@ -82,4 +84,4 @@ The page is laid out as:
   **Put in a group** on one piece, or add an empty **Group** from a **+**. A group is drawn in a teal frame with its own
   **+** points; **Ungroup** puts its pieces back in line.
 
-Tests: `tests/experiments/test_railroad.py`.
+Tests: `tests/test_railroad.py` (pytest + Playwright, headless Chromium, the page opened from disk).
