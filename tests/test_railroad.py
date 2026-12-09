@@ -741,12 +741,21 @@ def test_the_left_and_right_columns_scroll_on_their_own(rr):
     assert right.evaluate("e => e.scrollTop") == 0
 
 
-def test_a_menu_closes_when_its_column_scrolls(rr):
+def test_a_menu_follows_its_plus_and_closes_once_it_is_out_of_sight(rr):
     rr.set_viewport_size({"width": 1280, "height": 600})
-    rr.get_by_test_id("rr-plus").first.click()
-    expect(rr.get_by_test_id("rr-insert-text")).to_be_visible()
-    rr.get_by_test_id("rr-col-right").evaluate("e => { e.style.paddingBottom = '2000px'; e.scrollTo(0, 50); }")
-    expect(rr.get_by_test_id("rr-insert-text")).to_have_count(0)
+    rr.get_by_test_id("rr-col-right").evaluate("e => { e.style.paddingBottom = '2000px'; }")
+    plus = rr.get_by_test_id("rr-plus").first
+    plus.click()
+    menu = rr.get_by_test_id("rr-insert-menu")
+    gap = menu.bounding_box()["y"] - plus.bounding_box()["y"]
+    rr.get_by_test_id("rr-col-right").evaluate("e => e.scrollTo(0, 30)")
+    expect(menu).to_be_visible()
+    # it moves with the + (on the next frame)
+    rr.wait_for_function("""gap => {
+        const m = document.querySelector('[data-testid=rr-insert-menu]'), p = document.querySelector('[data-testid=rr-plus]');
+        return m && Math.abs(m.getBoundingClientRect().y - p.getBoundingClientRect().y - gap) < 2; }""", arg=gap)
+    rr.get_by_test_id("rr-col-right").evaluate("e => e.scrollTo(0, 1500)")
+    expect(menu).to_have_count(0)
 
 
 def test_one_column_on_a_narrow_screen(rr):
@@ -868,3 +877,107 @@ def test_the_text_actions_follow_the_typing(rr):
     expect(rr.get_by_test_id("rr-to-chars")).to_be_enabled()
     rr.get_by_test_id("rr-text").fill("ab1")
     expect(rr.get_by_test_id("rr-split-parts")).to_be_enabled()
+
+
+# --- big diagrams: wrapping inside groups, zoom, pan and the map ----------------------------------
+
+URL_RULE = (Path(__file__).resolve().parent / "fixtures" / "url-rule.txt").read_text().strip()
+
+
+def canvas(rr):
+    return rr.locator("#rr-diagram")
+
+
+def svg_size(rr):
+    return rr.locator("#rr-diagram svg").evaluate("s => [+s.getAttribute('width'), +s.getAttribute('height')]")
+
+
+def test_a_long_group_wraps_inside_its_frame(rr):
+    rr.set_viewport_size({"width": 1400, "height": 900})
+    long = r"x(?<id>alpha\d-bravo\d-charlie\d-delta\d-echo\d-foxtrot\d-golf\d-hotel\d-india\d-juliet\d)"
+    decode(rr, long)
+    assert regex(rr) == r"x(?<id>alpha[0-9]-bravo[0-9]-charlie[0-9]-delta[0-9]-echo[0-9]-foxtrot[0-9]-golf[0-9]-hotel[0-9]-india[0-9]-juliet[0-9])"
+    assert rr.get_by_test_id("rr-inner-wrap").count() >= 1                    # rows inside the group
+    w, _ = svg_size(rr)
+    assert w <= canvas(rr).evaluate("c => c.clientWidth")                   # so it fits the pane's width
+
+
+def test_a_short_group_is_not_wrapped(rr):
+    decode(rr, "^(?:ab-[0-9]+)?cd$")
+    expect(rr.get_by_test_id("rr-inner-wrap")).to_have_count(0)
+
+
+def test_the_url_rule_is_drawn_and_gives_itself_back_equivalently(rr):
+    decode(rr, URL_RULE)
+    expect(rr.get_by_test_id("rr-explain-error")).to_be_hidden()
+    assert rr.get_by_test_id("rr-inner-wrap").count() >= 1
+    back = regex(rr)
+    for v in ["https://contoso-app.net/path", "ftp://files.contoso.net", "https://www.microsoft.com/x", "http://localhost:8080",
+              "see https://a.example.com", "wss://socket.contoso.io/a.b?c=d."]:
+        py = lambda r: re.sub(r"\(\?<(?=[A-Za-z_])", "(?P<", r)
+        ours, theirs = re.search(py(back), v), re.search(py(URL_RULE), v)
+        assert (ours and ours.group(0)) == (theirs and theirs.group(0)), v
+
+
+def test_zoom_buttons_and_fit_width(rr):
+    decode(rr, URL_RULE)
+    w100, h100 = svg_size(rr)
+    expect(rr.get_by_test_id("rr-zoom-level")).to_have_text("100%")
+    rr.get_by_test_id("rr-zoom-out").click()
+    expect(rr.get_by_test_id("rr-zoom-level")).to_have_text("80%")
+    assert abs(svg_size(rr)[0] - w100 * 0.8) <= 1
+    rr.get_by_test_id("rr-zoom-in").click()
+    rr.get_by_test_id("rr-zoom-in").click()
+    expect(rr.get_by_test_id("rr-zoom-level")).to_have_text("125%")
+    rr.get_by_test_id("rr-zoom-fit").click()
+    assert svg_size(rr)[0] <= canvas(rr).evaluate("c => c.clientWidth")
+    rr.get_by_test_id("rr-zoom-reset").click()
+    assert svg_size(rr) == [w100, h100]
+    # the zoom stays as the diagram is changed
+    rr.get_by_test_id("rr-zoom-out").click()
+    node(rr, "localhost").click()
+    rr.get_by_test_id("rr-text").fill("localhost2")
+    expect(rr.get_by_test_id("rr-zoom-level")).to_have_text("80%")
+
+
+def test_ctrl_wheel_zooms(rr):
+    decode(rr, URL_RULE)
+    box = canvas(rr).bounding_box()
+    rr.mouse.move(box["x"] + 100, box["y"] + 100)
+    rr.keyboard.down("Control")
+    rr.mouse.wheel(0, 200)
+    rr.keyboard.up("Control")
+    expect(rr.get_by_test_id("rr-zoom-level")).not_to_have_text("100%")
+    assert int(rr.get_by_test_id("rr-zoom-level").inner_text().rstrip("%")) < 100
+
+
+def test_drag_the_background_to_pan_without_selecting(rr):
+    decode(rr, URL_RULE)
+    node(rr, "aka.ms").click()                         # something selected: the drag must not clear it
+    canvas(rr).evaluate("c => c.scrollTo(0, 0)")
+    box = canvas(rr).bounding_box()
+    rr.mouse.move(box["x"] + 300, box["y"] + 150)
+    rr.mouse.down()
+    rr.mouse.move(box["x"] + 100, box["y"] + 50, steps=6)
+    rr.mouse.up()
+    assert canvas(rr).evaluate("c => [c.scrollLeft, c.scrollTop]") == [200, 100]
+    expect(rr.get_by_test_id("rr-text")).to_have_value("aka.ms")
+    # a click that does not move still selects
+    node(rr, "localhost").click()
+    expect(rr.get_by_test_id("rr-text")).to_have_value("localhost")
+
+
+def test_the_map_shows_for_a_big_diagram_and_moves_the_view(rr):
+    expect(rr.get_by_test_id("rr-minimap")).to_be_hidden()         # the example fits
+    decode(rr, URL_RULE)
+    m = rr.get_by_test_id("rr-minimap")
+    expect(m).to_be_visible()
+    expect(m.locator("[data-testid=rr-node]")).to_have_count(0)    # a picture only
+    b = m.locator("svg").bounding_box()
+    rr.mouse.click(b["x"] + b["width"] / 2, b["y"] + b["height"] * 0.8)
+    top = canvas(rr).evaluate("c => c.scrollTop")
+    assert top > 0
+    view = rr.get_by_test_id("rr-minimap-view").bounding_box()
+    assert view["y"] > b["y"] + b["height"] * 0.5                 # the outline moved down with it
+    rr.get_by_test_id("rr-map-on").uncheck()
+    expect(m).to_be_hidden()

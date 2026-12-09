@@ -87,14 +87,22 @@
     L.plus.append(g);
   }
 
-  function layoutSeq(items) {
-    const parts = items.map(layoutNode);
+  const WRAP_RET = 40;   // between the rows of a wrapped sequence: the line back to the left runs through the middle
+  const MIN_ROOM = 400;  // a sequence with less room than this is not wrapped (rows that narrow are harder to read than panning)
+
+  /** Pieces one after another. Wider than `room` (when given), they wrap into rows inside it: the track runs down from
+      the end of a row, back to the left and into the next row; after the last row it climbs the right-hand side back
+      to the first row's level, so it still leaves where a sequence on one line would. */
+  function layoutSeq(items, room) {
+    const one = items.length === 1; // one piece: nothing to wrap here, but the piece itself may wrap inside
+    const inner = room === undefined || room < MIN_ROOM ? undefined : one ? room : room - 6 * ARC;
+    const parts = items.map((n) => layoutNode(n, inner === undefined ? undefined : inner - 2 * GAP));
     if (!parts.length) {
       const w = GAP * 1.4;
       return { w, up: 10, down: 10, render(L, x, y) { line(L, x, y, x + w); plus(L, x + w / 2, y, items, 0); } };
     }
     const w = GAP + parts.reduce((t, p) => t + p.w + GAP, 0);
-    return {
+    if (inner === undefined || one || w <= room) return {
       w, up: Math.max(...parts.map((p) => p.up)), down: Math.max(...parts.map((p) => p.down)),
       render(L, x, y) {
         let cx = x;
@@ -102,6 +110,49 @@
         parts.forEach((p, i) => {
           p.render(L, cx, y); cx += p.w;
           line(L, cx, y, cx + GAP); plus(L, cx + GAP / 2, y, items, i + 1); cx += GAP;
+        });
+      },
+    };
+    // wrapped: each row's width, room above and below, and how far below the first row its track runs
+    const lay = [];
+    for (const [from, to] of rows(parts, inner)) {
+      const ps = parts.slice(from, to), prev = lay[lay.length - 1];
+      const row = { from, to, w: GAP + ps.reduce((t, p) => t + p.w + GAP, 0), up: Math.max(10, ...ps.map((p) => p.up)), down: Math.max(10, ...ps.map((p) => p.down)) };
+      row.dy = prev ? prev.dy + prev.down + WRAP_RET + row.up : 0;
+      lay.push(row);
+    }
+    const last = lay[lay.length - 1];
+    const maxW = Math.max(...lay.map((r) => r.w));
+    return {
+      w: maxW + 6 * ARC, up: lay[0].up, down: last.dy + last.down, wrapped: lay.length,
+      render(L, x, y) {
+        const xs = x + 3 * ARC, xl = x + ARC, xr = xs + maxW + 2 * ARC; // rows start at xs; back left along xl; up along xr
+        line(L, x, y, xs);
+        lay.forEach((row, r) => {
+          const ry = y + row.dy;
+          let cx = xs;
+          line(L, cx, ry, cx + GAP);
+          if (r === 0) plus(L, cx + GAP / 2, ry, items, 0);
+          cx += GAP;
+          for (let i = row.from; i < row.to; i++) {
+            parts[i].render(L, cx, ry); cx += parts[i].w;
+            line(L, cx, ry, cx + GAP); plus(L, cx + GAP / 2, ry, items, i + 1); cx += GAP;
+          }
+          const next = lay[r + 1];
+          if (next) {
+            const ny = y + next.dy, my = ry + row.down + WRAP_RET / 2;
+            L.lines.append(s("path", { class: "rr-track rr-wrap", "data-testid": "rr-inner-wrap",
+              d: `M${cx} ${ry}Q${cx + ARC} ${ry} ${cx + ARC} ${ry + ARC}V${my - ARC}Q${cx + ARC} ${my} ${cx} ${my}` +
+                 `H${xl + ARC}Q${xl} ${my} ${xl} ${my + ARC}V${ny - ARC}Q${xl} ${ny} ${xl + ARC} ${ny}H${xs}` }));
+            const mx = (cx + xl) / 2;
+            L.lines.append(s("path", { class: "rr-arrowhead", d: `M${mx + 4} ${my - 4}L${mx - 2} ${my}L${mx + 4} ${my + 4}` }));
+          } else {
+            // the last row: along to the right-hand side and up it, out at the first row's level
+            L.lines.append(s("path", { class: "rr-track rr-wrap",
+              d: `M${cx} ${ry}H${xr - ARC}Q${xr} ${ry} ${xr} ${ry - ARC}V${y + ARC}Q${xr} ${y} ${xr + ARC} ${y}H${x + maxW + 6 * ARC}` }));
+            const my = (y + ry) / 2;
+            L.lines.append(s("path", { class: "rr-arrowhead", d: `M${xr - 4} ${my + 3}L${xr} ${my - 3}L${xr + 4} ${my + 3}` }));
+          }
         });
       },
     };
@@ -227,8 +278,9 @@
     };
   }
 
-  function layoutChoice(n) {
-    const branches = n.options.map((o) => (o.length ? layoutSeq(o) : layoutEmptyOption(n, o)));
+  function layoutChoice(n, room) {
+    const branchRoom = room === undefined ? undefined : room - 4 * ARC - XW;
+    const branches = n.options.map((o) => (o.length ? layoutSeq(o, branchRoom) : layoutEmptyOption(n, o)));
     const addW = textWidth("+ option", SANS) + PAD * 2;
     const add = { w: addW, up: 10, down: 10 };
     const W = Math.max(addW, ...branches.map((b) => b.w + (b.empty ? 0 : XW))); // filled branches get a red × at their end
@@ -280,8 +332,8 @@
   }
 
   /** A group: its pieces on one track inside a frame, so the frame can be made optional or repeated as one. */
-  function layoutGroup(n) {
-    const seq = layoutSeq(n.items);
+  function layoutGroup(n, room) {
+    const seq = layoutSeq(n.items, room === undefined ? undefined : room - 2 * ARC);
     const tab = n.look ? `${RR.LOOKS[n.look][1]} ▾` : n.name ? `saved as ${n.name} ▾` : n.capture ? `group ${nums.get(n.id) || "?"} (captured) ▾` : "group ▾";
     const tabW = textWidth(tab, "600 11px system-ui, sans-serif") + 16;
     const w = Math.max(seq.w + ARC * 2, n.look || n.name || n.capture ? tabW : 0), up = seq.up + 18, down = seq.down + 6;
@@ -306,12 +358,21 @@
     };
   }
 
-  function layoutNode(n) {
-    const inner = n.type === "choice" ? layoutChoice(n) : n.type === "group" ? layoutGroup(n) : layoutBox(n);
+  /** One piece, with its bypass (optional) and loop (repeated). `room`: the most width it should take; groups and
+      options inside it wrap to fit. */
+  function layoutNode(n, room) {
+    // wrap only what does not fit as it is, from the outside in, so small groups deep inside stay on one line
+    const natural = layoutPiece(n);
+    return room === undefined || natural.w <= room ? natural : layoutPiece(n, room);
+  }
+
+  function layoutPiece(n, room) {
     const check = RR.fixed(n); // a check or an edge is never repeated
     const optional = n.min === 0 && !check;
     const loops = (n.max === null || n.max > 1) && !check;
     const side = optional || loops ? ARC * 2 : 0;
+    const innerRoom = room === undefined ? undefined : room - side * 2;
+    const inner = n.type === "choice" ? layoutChoice(n, innerRoom) : n.type === "group" ? layoutGroup(n, innerRoom) : layoutBox(n);
     const label = (n.min === 1 && n.max === 1) || check ? "" : repeatLabel(n.min, n.max) + (n.lazy && n.min !== n.max ? ", fewest" : "");
     const w = inner.w + side * 2;
     const up = inner.up + (optional ? BYPASS : 0);
@@ -366,11 +427,11 @@
     linked = new Set();
     RR.walk(items, (n) => { if (n.type === "ref" && n.to) linked.add(n.to); });
     const hasRef = (n) => { let f = false; RR.walk([n], (m) => { if (m.type === "ref") f = true; }); return f; };
-    const parts = items.map(layoutNode);
     const startW = 30, endW = 30;
     const x0 = MARGIN, left = x0 + startW;
     const avail = Math.max(300, els.diagram.clientWidth - 20);
     const room = avail / MIN_SCALE - left - endW - MARGIN; // the track's width per row at the smallest size
+    const parts = items.map((n) => layoutNode(n, room - 2 * GAP)); // a piece wider than a row wraps inside itself
     const spans = parts.length ? rows(parts, room) : [[0, 0]];
     // each row: its width, room above and below, and where its track runs
     let y = MARGIN + 10;
@@ -387,7 +448,8 @@
     const width = left + Math.max(...lay.map((r) => r.w)) + endW + MARGIN;
     const height = y + MARGIN - 4;
     const scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, avail / width)); // use the room there is
-    const svg = s("svg", { width: Math.round(width * scale), height: Math.round(height * scale), viewBox: `0 0 ${width} ${height}`,
+    base = { w: width * scale, h: height * scale };                         // its size at 100%; the zoom is on top
+    const svg = s("svg", { width: Math.round(base.w * zoom), height: Math.round(base.h * zoom), viewBox: `0 0 ${width} ${height}`,
       "data-testid": "rr-diagram", "data-rows": lay.length, onclick: () => select(null) });
     const L = { frames: s("g"), lines: s("g"), shapes: s("g"), labels: s("g"), plus: s("g"), links: s("g"), refs: [], groups: new Map() };
     svg.append(L.frames, L.lines, L.links, L.shapes, L.labels, L.plus);
@@ -429,8 +491,115 @@
     });
     drawLinks(L, lay);
     els.diagram.replaceChildren(svg);
+    els.minimap.replaceChildren(); // drawn again from the new diagram when it is shown
+    showZoom();
+    updateMap();
     renderOutput();
     refreshEditor();
+  }
+
+  // --- the view: zoom, drag to pan, and a map of the whole diagram ------------------------------------
+  let zoom = 1, base = { w: 0, h: 0 };
+  const ZOOM_MIN = 0.1, ZOOM_MAX = 4;
+
+  function showZoom() { els.zoomLevel.textContent = `${Math.round(zoom * 100)}%`; }
+
+  /** Zoom to `z`, keeping the point (cx, cy) of the view (its middle if not given) where it is. */
+  function setZoom(z, cx, cy) {
+    const c = els.diagram, svg = c.querySelector("svg");
+    if (!svg) return;
+    if (cx === undefined) { cx = c.clientWidth / 2; cy = c.clientHeight / 2; }
+    const px = (c.scrollLeft + cx) / zoom, py = (c.scrollTop + cy) / zoom;
+    zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z));
+    svg.setAttribute("width", Math.round(base.w * zoom));
+    svg.setAttribute("height", Math.round(base.h * zoom));
+    c.scrollLeft = px * zoom - cx;
+    c.scrollTop = py * zoom - cy;
+    showZoom();
+    updateMap();
+  }
+
+  /** The diagram's width in the view (never bigger than 100%): scroll down for the rest; the map shows all of it. */
+  function fitZoom() {
+    const c = els.diagram;
+    setZoom(Math.min(1, (c.clientWidth - 4) / base.w));
+    c.scrollLeft = 0;
+  }
+
+  /** The map: shown when the diagram does not fit its view; the part in view is outlined. */
+  function updateMap() {
+    const c = els.diagram, map = els.minimap, svg = c.querySelector("svg");
+    const over = !!svg && (c.scrollWidth > c.clientWidth + 1 || c.scrollHeight > c.clientHeight + 1);
+    map.hidden = !(over && els.mapOn.checked);
+    if (map.hidden) return;
+    const vb = svg.viewBox.baseVal;
+    if (!map.firstChild) {
+      const k = Math.min(180 / vb.width, 150 / vb.height);
+      const m = svg.cloneNode(true);
+      for (const e of [m, ...m.querySelectorAll("*")]) for (const a of ["data-testid", "role", "tabindex", "data-rows"]) e.removeAttribute(a);
+      Object.entries({ width: Math.round(vb.width * k), height: Math.round(vb.height * k), "aria-hidden": "true" }).forEach(([a, v]) => m.setAttribute(a, v));
+      m.append(s("rect", { class: "rr-minimap-view", "data-testid": "rr-minimap-view" }));
+      map.replaceChildren(m);
+    }
+    const f = vb.width / (base.w * zoom); // diagram units per pixel of the view
+    const r = map.querySelector(".rr-minimap-view");
+    r.setAttribute("x", c.scrollLeft * f); r.setAttribute("y", c.scrollTop * f);
+    r.setAttribute("width", Math.min(vb.width, c.clientWidth * f)); r.setAttribute("height", Math.min(vb.height, c.clientHeight * f));
+  }
+
+  function initView() {
+    const c = els.diagram;
+    els.zoomIn.addEventListener("click", () => setZoom(zoom * 1.25));
+    els.zoomOut.addEventListener("click", () => setZoom(zoom / 1.25));
+    els.zoomFit.addEventListener("click", fitZoom);
+    els.zoomReset.addEventListener("click", () => setZoom(1));
+    els.mapOn.addEventListener("change", () => updateMap());
+    // a menu sits on the page: when the diagram moves under it, it follows (or closes)
+    c.addEventListener("scroll", () => { followMenu(); updateMap(); }, { passive: true });
+    // Ctrl+wheel (and a trackpad pinch) zooms around the pointer
+    c.addEventListener("wheel", (e) => {
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      const b = c.getBoundingClientRect();
+      setZoom(zoom * Math.exp(-e.deltaY * 0.0015), e.clientX - b.left, e.clientY - b.top);
+    }, { passive: false });
+    // drag with the mouse to pan; a press that does not move is still a click
+    c.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || e.pointerType !== "mouse") return;
+      const x0 = e.clientX, y0 = e.clientY, sl = c.scrollLeft, st = c.scrollTop;
+      let panning = false;
+      const move = (ev) => {
+        const dx = ev.clientX - x0, dy = ev.clientY - y0;
+        if (!panning && Math.hypot(dx, dy) < 5) return;
+        if (!panning) { panning = true; c.setPointerCapture(e.pointerId); c.classList.add("rr-panning"); closeMenu(); }
+        c.scrollLeft = sl - dx; c.scrollTop = st - dy;
+      };
+      const up = () => {
+        c.removeEventListener("pointermove", move); c.removeEventListener("pointerup", up); c.removeEventListener("pointercancel", up);
+        if (!panning) return;
+        c.classList.remove("rr-panning");
+        const stop = (ev) => { ev.stopPropagation(); ev.preventDefault(); }; // the click that ends a drag selects nothing
+        window.addEventListener("click", stop, { capture: true, once: true });
+        setTimeout(() => window.removeEventListener("click", stop, true), 0);
+      };
+      c.addEventListener("pointermove", move); c.addEventListener("pointerup", up); c.addEventListener("pointercancel", up);
+    });
+    // the map: press or drag on it to move the view there
+    const map = els.minimap;
+    const goTo = (e) => {
+      const b = map.querySelector("svg").getBoundingClientRect();
+      c.scrollLeft = ((e.clientX - b.left) / b.width) * base.w * zoom - c.clientWidth / 2;
+      c.scrollTop = ((e.clientY - b.top) / b.height) * base.h * zoom - c.clientHeight / 2;
+    };
+    map.addEventListener("pointerdown", (e) => {
+      if (!map.querySelector("svg")) return;
+      e.preventDefault();
+      map.setPointerCapture(e.pointerId);
+      goTo(e);
+      const move = (ev) => goTo(ev);
+      const up = () => { map.removeEventListener("pointermove", move); map.removeEventListener("pointerup", up); };
+      map.addEventListener("pointermove", move); map.addEventListener("pointerup", up);
+    });
   }
 
   /** A dotted line from each "same text again" piece back to the group it repeats, with a caption: up from the
@@ -727,8 +896,21 @@
     position(menu, anchor.getBoundingClientRect());
     menu.querySelector("button").focus();
     els.menu = menu;
+    els.menuAnchor = anchor;
   }
-  function closeMenu() { if (els.menu) { els.menu.remove(); els.menu = null; } }
+  function closeMenu() { if (els.menu) { els.menu.remove(); els.menu = null; els.menuAnchor = null; } }
+
+  /** When what is under a menu scrolls, the menu follows its + (or button); once that is out of sight it closes. */
+  function followMenu() {
+    if (!els.menu) return;
+    const a = els.menuAnchor;
+    if (!a || !a.isConnected) { closeMenu(); return; }
+    const r = a.getBoundingClientRect();
+    const views = [a.closest(".rr-canvas"), a.closest(".rr-col")].filter(Boolean).map((e) => e.getBoundingClientRect());
+    views.push({ top: 0, left: 0, bottom: window.innerHeight, right: window.innerWidth });
+    if (views.some((v) => r.bottom < v.top || r.top > v.bottom || r.right < v.left || r.left > v.right)) closeMenu();
+    else position(els.menu, r);
+  }
 
   // --- the piece editor --------------------------------------------------------------------------
   const REPEATS = [
@@ -939,6 +1121,7 @@
     if (!built) { els.notes.replaceChildren(...notes.map((n) => h("li", {}, n))); return; }
     change(() => { pattern = built; });
     select(null);
+    els.diagram.scrollTo(0, 0); // a new diagram: start at its beginning
     els.notes.replaceChildren(...notes.map((n) => h("li", {}, n)));
     const back = RR.toRegex(built);
     els.inputSame.textContent = back === source ? "The diagram gives back the same regex." : `The diagram writes it as ${back}`;
@@ -1029,7 +1212,8 @@
   // --- wiring ------------------------------------------------------------------------------------
   function init() {
     for (const id of ["diagram", "editor", "regex", "sentence", "whole", "name", "nameError", "examples", "tryInput", "tryOut", "undo", "redo",
-      "preset", "new", "copy", "more", "input", "learnGo", "explainGo", "notes", "inputError", "inputSame"])
+      "preset", "new", "copy", "more", "input", "learnGo", "explainGo", "notes", "inputError", "inputSame",
+      "zoomIn", "zoomOut", "zoomFit", "zoomReset", "zoomLevel", "mapOn", "minimap"])
       els[id] = document.getElementById(`rr-${id}`);
     // Start from values or a regex: one box, a button for each (values, or a text file, can be dropped on it)
     els.learnGo.addEventListener("click", learn);
@@ -1045,8 +1229,9 @@
       learn();
     });
     for (const t of ["examples", "try"]) document.getElementById(`rr-tab-${t}`).addEventListener("click", () => showTab(t));
-    // a menu sits on the page, not in a column: when its column scrolls it would be left behind, so it closes
-    for (const col of document.querySelectorAll(".rr-col")) col.addEventListener("scroll", closeMenu, { passive: true });
+    initView();
+    // a menu sits on the page, not in a column: when its column scrolls it follows, or closes once out of sight
+    for (const col of document.querySelectorAll(".rr-col")) col.addEventListener("scroll", followMenu, { passive: true });
     initSplitter();
     els.new.addEventListener("click", () => { change(() => { pattern = RR.presets.Empty(); }); select(null); });
     els.whole.addEventListener("change", () => change(() => { pattern.whole = els.whole.checked; }));

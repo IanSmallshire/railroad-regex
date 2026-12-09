@@ -86,7 +86,17 @@
     <!-- the diagram -->
     <section class="rr-pane rr-area-diagram" aria-labelledby="rr-diagram-title">
       <h2 id="rr-diagram-title">Diagram</h2>
-      <div class="rr-canvas" id="rr-diagram" aria-label="Pattern diagram"></div>
+      <div class="rr-row rr-view-bar">
+        <button type="button" class="rr-small" id="rr-zoomOut" data-testid="rr-zoom-out" title="Zoom out (Ctrl+wheel)" aria-label="Zoom out">−</button>
+        <span class="rr-zoom-level" id="rr-zoomLevel" data-testid="rr-zoom-level">100%</span>
+        <button type="button" class="rr-small" id="rr-zoomIn" data-testid="rr-zoom-in" title="Zoom in (Ctrl+wheel)" aria-label="Zoom in">+</button>
+        <button type="button" class="rr-small" id="rr-zoomFit" data-testid="rr-zoom-fit" title="Make the diagram as wide as the pane">Fit width</button>
+        <button type="button" class="rr-small" id="rr-zoomReset" data-testid="rr-zoom-reset" title="Back to the normal size">100%</button>
+        <label class="rr-check"><input type="checkbox" id="rr-mapOn" data-testid="rr-map-on" checked> map</label>
+        <small class="rr-hint">Drag the background to move around; Ctrl+wheel zooms.</small>
+      </div>
+      <div class="rr-canvas" id="rr-diagram" aria-label="Pattern diagram" tabindex="0"></div>
+      <div class="rr-minimap" id="rr-minimap" data-testid="rr-minimap" hidden title="The whole diagram: click or drag to move the view"></div>
     </section>
 
    </div>

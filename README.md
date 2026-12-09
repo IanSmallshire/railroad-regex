@@ -39,6 +39,16 @@ and a long diagram scrolls without moving the left column. On a narrow screen it
 - **Size**: the diagram is never drawn smaller than 1.15× (it used to be squeezed to fit the pane); when it is too long
   for the pane it **wraps into rows**: the track runs down from the end of a row, back to the left (with an arrow)
   and on into the next row. A narrower window gives more rows.
+- **Wrapping inside groups**: a group or option too wide for the pane wraps into rows inside its frame. The track runs
+  down from the end of a row and back to the left into the next one, and after the last row it climbs the right-hand
+  side, so the group is still left at the level it was entered. Only what does not fit is wrapped, from the outside
+  in; a sequence with less than 400 units of room stays on one line (deep rows that narrow are harder to read than
+  panning).
+- **Moving around a big diagram**: the diagram has its own view, filling the rest of the right column. Drag the
+  background with the mouse to pan (a click that does not move still selects), scroll as usual, **Ctrl+wheel** (or a
+  trackpad pinch) to zoom around the pointer, or use **−** / **+**, **Fit width** and **100%**. When the diagram does
+  not fit, a **map** of all of it sits in the corner with the part in view outlined: click or drag on it to go there
+  (the "map" box hides it). An open + menu follows its + as the view moves, and closes once it is out of sight.
 - **Colours**: each top-level piece of the diagram has a section colour, shown as a strip under it, as an underline
   under its part of the regex and behind the characters it matched in the examples and in Try your own. Hovering a
   section in the regex or a match lights it up in the diagram. The regex is also syntax coloured (classes, groups,
