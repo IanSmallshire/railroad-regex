@@ -1132,3 +1132,69 @@ def test_try_your_own_with_capture_groups_is_a_table(rr):
         ["web-dev-01", "web", "dev", "01"],
         ["api-prd", "api", "prd", "–"],                                  # the optional group took no part
         ["web-test", "–", "–", "–"]]                                     # no match
+
+
+# --- version and the Download page button ----------------------------------------------------------
+
+def test_the_version_is_shown_and_matches_the_project(rr):
+    import tomllib
+    version = tomllib.loads((Path(__file__).resolve().parents[1] / "pyproject.toml").read_text())["project"]["version"]
+    assert call(rr, "RR.VERSION") == version
+    expect(rr.get_by_test_id("rr-version")).to_have_text(f"v{version}")
+    rr.get_by_test_id("rr-help").click()
+    expect(rr.get_by_test_id("rr-about-version")).to_have_text(f"v{version}")
+
+
+def test_no_download_button_from_a_file(rr):
+    expect(rr.get_by_test_id("rr-download")).to_be_hidden()
+
+
+@pytest.fixture
+def served():
+    """The page served over http on a free local port."""
+    import functools
+    import http.server
+    import threading
+    root = Path(__file__).resolve().parents[1]
+    handler = functools.partial(type("Quiet", (http.server.SimpleHTTPRequestHandler,), {"log_message": lambda *a: None}),
+                                directory=str(root))
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_address[1]}/index.html"
+    server.shutdown()
+
+
+def test_download_page_saves_one_working_html_file(page, served, tmp_path):
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto(served)
+    page.wait_for_selector("body[data-ready=true]")
+    button = page.get_by_test_id("rr-download")
+    expect(button).to_be_visible()
+    with page.expect_download() as info:
+        button.click()
+    download = info.value
+    version = page.evaluate("RR.VERSION")
+    assert download.suggested_filename == f"railroad-regex-v{version}.html"
+    saved = tmp_path / download.suggested_filename
+    download.save_as(saved)
+    # the file on its own: everything is in it, it works offline, with no download button (it is already saved)
+    page.goto(saved.as_uri())
+    page.wait_for_selector("body[data-ready=true]")
+    assert page.evaluate("""() => [document.querySelectorAll('link[rel=stylesheet], script[src]').length,
+        document.querySelectorAll('script').length, document.querySelectorAll('style').length]""") == [0, 2, 1]
+    expect(page.get_by_test_id("rr-version")).to_have_text(f"v{version}")
+    expect(page.get_by_test_id("rr-download")).to_be_hidden()
+    page.get_by_test_id("rr-input").fill(r"^(?<app>[a-z]+)-(?<env>dev|prd)$")
+    page.get_by_test_id("rr-explain-go").click()
+    assert page.get_by_test_id("rr-regex").inner_text() == "^(?<app>[a-z]+)-(?<env>(?:dev|prd))$"
+    expect(page.get_by_test_id("rr-examples-table")).to_be_visible()
+    assert errors == []
+
+
+def test_the_page_has_a_favicon_inside_it(rr):
+    href = rr.locator("link[rel=icon]").get_attribute("href")
+    assert href.startswith("data:image/svg+xml,")                         # no separate file: the download keeps it
+    size = rr.evaluate("""href => new Promise((ok) => { const i = new Image(); i.onload = () => ok([i.naturalWidth, i.naturalHeight]);
+        i.onerror = () => ok(null); i.src = href; })""", href)
+    assert size and size[0] > 0

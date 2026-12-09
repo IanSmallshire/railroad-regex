@@ -1311,6 +1311,47 @@
     }
   }
 
+  // --- download: the page as one HTML file --------------------------------------------------------
+  /** The page with its style sheet and scripts written into it: one file that works offline. Only when served over
+      http(s): from a file it is already saved (and a file cannot fetch its neighbours). */
+  async function singleFile() {
+    const get = async (url) => {
+      const r = await fetch(url, { cache: "no-cache" });
+      if (!r.ok) throw new Error(`${url}: ${r.status}`);
+      return r.text();
+    };
+    let html = await get(location.href.split("#")[0]);
+    const parts = [];
+    html.replace(/<link rel="stylesheet" href="([^"]+)">|<script src="([^"]+)"><\/script>/g, (tag, css, js) => { parts.push({ tag, css, js }); return tag; });
+    for (const p of parts) {
+      const text = await get(new URL(p.css || p.js, location.href));
+      const inline = p.css ? `<style>\n${text.replace(/<\/style/gi, "<\\/style")}\n</style>` : `<script>\n${text.replace(/<\/script/gi, "<\\/script")}\n</script>`;
+      html = html.replace(p.tag, () => inline);
+    }
+    return html;
+  }
+
+  function initDownload() {
+    const button = document.getElementById("rr-download");
+    if (!/^https?:$/.test(location.protocol)) return;
+    button.hidden = false;
+    button.addEventListener("click", async () => {
+      const label = button.textContent;
+      button.disabled = true;
+      try {
+        const url = URL.createObjectURL(new Blob([await singleFile()], { type: "text/html;charset=utf-8" }));
+        const a = h("a", { href: url, download: `railroad-regex-v${RR.VERSION}.html` });
+        document.body.append(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        button.textContent = "✓ Saved";
+      } catch (e) {
+        button.textContent = "Download failed";
+        button.title = String(e.message || e);
+      }
+      setTimeout(() => { button.textContent = label; button.disabled = false; }, 2000);
+    });
+  }
+
   // --- wiring ------------------------------------------------------------------------------------
   function init() {
     for (const id of ["diagram", "editor", "regex", "sentence", "whole", "name", "nameError", "examples", "tryInput", "tryOut", "undo", "redo",
@@ -1353,6 +1394,8 @@
       els.preset.value = "";
       if (make) { change(() => { pattern = make(); }); select(null); }
     });
+    for (const e of document.querySelectorAll("[data-testid=rr-version], [data-testid=rr-about-version]")) e.textContent = `v${RR.VERSION}`;
+    initDownload();
     // Help: the About & help dialog (Escape or a click outside it closes it)
     const about = document.getElementById("rr-about");
     document.getElementById("rr-help").addEventListener("click", () => {

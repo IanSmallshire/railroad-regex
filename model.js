@@ -15,6 +15,8 @@
 (function (RR) {
   "use strict";
 
+  RR.VERSION = "0.1.0"; // keep in step with pyproject.toml (a test checks)
+
   let nextId = 1;
   RR.newId = () => `n${nextId++}`;
   RR.syncIds = (pattern) => walk(pattern.items, (n) => { const k = +String(n.id).slice(1); if (k >= nextId) nextId = k + 1; });
