@@ -18,7 +18,13 @@ button { cursor: pointer; }
 button:disabled { opacity: 0.45; cursor: default; }
 code, .rr-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 
-.rr-header { padding: 0.8rem 1.2rem 0.4rem; }
+.rr-header { padding: 0.8rem 1.2rem 0.4rem; display: flex; align-items: flex-start; gap: 1rem; }
+.rr-header-text { flex: 1; min-width: 0; }
+/* Help, top right: green, as in AzureAnon */
+.rr-help-tab { --help: #2f6b3f; background: var(--help); color: #e3f7e8; border: none; border-radius: 5px; font-weight: 600;
+  padding: 0.35rem 0.9rem; margin-top: 0.1rem; }
+.rr-help-tab:hover { background: #3a8250; }
+@media (prefers-color-scheme: light) { .rr-help-tab { background: #bfe6c9; color: #11401f; } .rr-help-tab:hover { background: #a6dbb4; } }
 .rr-header h1 { margin: 0; font-size: 1.25rem; }
 .rr-header p { margin: 0.3rem 0 0.6rem; color: var(--muted); }
 .rr-row { display: flex; gap: 0.4rem; align-items: center; flex-wrap: wrap; }
@@ -256,3 +262,17 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
 /* comments over pieces (from a verbose regex's # comments, or typed in the pane) */
 .rr-note { font: italic 11px system-ui, sans-serif; fill: var(--comment); pointer-events: none; }
 .rr-note-input { resize: vertical; min-height: 1.9rem; font-style: italic; }
+
+/* About & help */
+.rr-about { background: var(--panel); color: inherit; border: 1px solid var(--border); border-radius: 10px; padding: 1rem 1.4rem;
+  width: min(46rem, calc(100vw - 2rem)); max-height: calc(100vh - 3rem); line-height: 1.5; }
+.rr-about::backdrop { background: rgba(0, 0, 0, 0.45); }
+.rr-about h2 { margin: 0 0 0.6rem; font-size: 1.1rem; }
+.rr-about h3 { margin: 1rem 0 0.3rem; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.rr-about p, .rr-about ol { margin: 0.3rem 0; }
+.rr-about li { margin: 0.25rem 0; }
+.rr-about a { color: var(--accent); }
+.rr-about-facts { display: grid; grid-template-columns: max-content 1fr; gap: 0.2rem 1rem; margin: 0.6rem 0; }
+.rr-about-facts dt { color: var(--muted); }
+.rr-about-facts dd { margin: 0; }
+.rr-about-close { background: var(--accent); border-color: var(--accent); color: #fff; padding: 0.3rem 1.2rem; }

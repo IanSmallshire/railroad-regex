@@ -1301,7 +1301,16 @@
       els.preset.value = "";
       if (make) { change(() => { pattern = make(); }); select(null); }
     });
+    // Help: the About & help dialog (Escape or a click outside it closes it)
+    const about = document.getElementById("rr-about");
+    document.getElementById("rr-help").addEventListener("click", () => {
+      about.showModal();
+      about.scrollTop = 0;
+      about.querySelector("[data-testid=rr-about-close]").focus({ preventScroll: true });
+    });
+    about.addEventListener("click", (e) => { if (e.target === about) about.close(); });
     document.addEventListener("keydown", (e) => {
+      if (document.querySelector("dialog[open]")) return; // a dialog has the keys (Delete must not remove a piece behind it)
       const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
       if (e.key === "Escape") { closeMenu(); select(null); }
       else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !typing) { e.preventDefault(); restore(e.shiftKey ? redo : undo, e.shiftKey ? undo : redo); }

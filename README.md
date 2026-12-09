@@ -29,6 +29,8 @@ The page is laid out as:
 The left and right columns **scroll on their own**: the diagram stays in view while you scroll down to the examples,
 and a long diagram scrolls without moving the left column. On a narrow screen it is one column and the page scrolls.
 
+- **Help** (green, top right): who wrote it and why, the source and licence, and a short how-to. Escape or a click
+  outside closes it.
 - **Start**: **New** (an empty diagram), **Examples…** (ready-made patterns), Undo / Redo.
 - **Start from values or a regex**: one box. Type or drop values and **Build from these values**, or paste a regex and
   **Decode this regex** (Ctrl+Enter). The notes on what was found appear under it.

@@ -10,9 +10,57 @@
 </head>
 <body>
   <header class="rr-header">
-    <h1>Railroad regex builder</h1>
-    <p>Build a naming pattern from left to right without writing regex. Click a grey <b>+</b> to add a piece, click a piece to change it.</p>
+    <div class="rr-header-text">
+      <h1>Railroad regex builder</h1>
+      <p>Build a naming pattern from left to right without writing regex. Click a grey <b>+</b> to add a piece, click a piece to change it.</p>
+    </div>
+    <button type="button" id="rr-help" class="rr-help-tab" data-testid="rr-help" title="About the Railroad regex builder and help"
+      aria-haspopup="dialog">Help</button>
   </header>
+
+  <!-- About & help -->
+  <dialog id="rr-about" class="rr-about" data-testid="rr-about" aria-labelledby="rr-about-title">
+    <h2 id="rr-about-title">About the Railroad regex builder</h2>
+    <section data-testid="rr-about-about">
+      <p><strong>Railroad regex builder</strong> is a single page that runs completely offline, with no dependencies:
+        open <code>index.html</code> straight from disk. Nothing you type or paste leaves this machine.</p>
+      <dl class="rr-about-facts">
+        <dt>Author</dt><dd data-testid="rr-about-author">Ian Smallshire</dd>
+        <dt>Source</dt><dd><a href="https://github.com/IanSmallshire/railroad-regex" target="_blank" rel="noopener noreferrer"
+          data-testid="rr-about-repo">github.com/IanSmallshire/railroad-regex</a> <small>(needs internet)</small></dd>
+        <dt>Licence</dt><dd>MIT licence.</dd>
+      </dl>
+    </section>
+    <section data-testid="rr-about-why">
+      <h3>Why</h3>
+      <p>I wanted a simple way to do one of two things: <strong>see the structure of a complex regex</strong>, drawn as a
+        railroad diagram instead of a wall of brackets and escapes, or <strong>give a list of example strings and build
+        the framework of a regex</strong> from the combinations they show, and then refine it piece by piece without
+        writing regex by hand.</p>
+      <p data-testid="rr-about-origin">The idea started with <strong>AzureAnon</strong>, which finds sensitive data in code
+        (resource names, accounts, IDs …) so it can be anonymised. I wanted to describe the strings I already knew about and
+        turn them into a regex that would also catch similar ones that had not been listed, and this page is how I build
+        and check those rules.</p>
+    </section>
+    <section data-testid="rr-about-how">
+      <h3>How to use it</h3>
+      <ol>
+        <li><strong>See a regex:</strong> paste it into <em>Start from values or a regex</em> and press <strong>Decode this
+          regex</strong> (Ctrl+Enter). Plain, <code>/…/flags</code>, Python's <code>(?P&lt;name&gt;…)</code> and multi-line
+          verbose regexes with <code># comments</code> are all read; the comments are shown over their pieces.</li>
+        <li><strong>Build from examples:</strong> type or drop real values, one per line, and press <strong>Build from these
+          values</strong>. The common text, the parts that differ and the delimiters between them become a first diagram.</li>
+        <li><strong>Refine it:</strong> click a grey <b>+</b> to add a piece, click a piece to change it in the
+          <em>Selected piece</em> pane (how many times, optional, a comment …), and Shift+click to group several.</li>
+        <li><strong>Check it:</strong> the regex, the pattern in words and random examples it matches update as you go;
+          <em>Try your own</em> tests real values. Colours tie each part of the diagram to its part of the regex and of each match.</li>
+      </ol>
+      <p><strong>Tips:</strong> drag the diagram's background to move around a big diagram, Ctrl+wheel to zoom, and use
+        the map in the corner to jump about. Undo / Redo with Ctrl+Z / Ctrl+Y. The diagram is kept in this browser's
+        local storage.</p>
+    </section>
+    <form method="dialog" class="rr-ask-buttons"><button type="submit" class="rr-about-close" data-testid="rr-about-close">Close</button></form>
+  </dialog>
 
   <main class="rr-layout">
    <div class="rr-col rr-col-left" data-testid="rr-col-left">

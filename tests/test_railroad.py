@@ -1045,3 +1045,31 @@ def test_a_comment_can_be_typed_changed_and_cleared_in_the_pane(rr):
     expect(rr.get_by_test_id("rr-note-input")).to_have_value("the location")
     rr.get_by_test_id("rr-note-input").fill("")
     expect(rr.get_by_test_id("rr-note")).to_have_count(0)
+
+
+# --- About & help --------------------------------------------------------------------------------
+
+def test_help_shows_the_author_and_why(rr):
+    help_ = rr.get_by_test_id("rr-help")
+    b, w = help_.bounding_box(), rr.viewport_size["width"]
+    assert b["x"] + b["width"] > w - 40 and b["y"] < 40                  # top right
+    help_.click()
+    about = rr.get_by_test_id("rr-about")
+    expect(about).to_be_visible()
+    expect(rr.get_by_test_id("rr-about-author")).to_have_text("Ian Smallshire")
+    expect(rr.get_by_test_id("rr-about-why")).to_contain_text("see the structure of a complex regex")
+    expect(rr.get_by_test_id("rr-about-why")).to_contain_text("give a list of example strings and build the framework of a regex")
+    expect(rr.get_by_test_id("rr-about-origin")).to_contain_text("AzureAnon")
+    expect(rr.get_by_test_id("rr-about-repo")).to_have_attribute("href", "https://github.com/IanSmallshire/railroad-regex")
+    rr.get_by_test_id("rr-about-close").click()
+    expect(about).to_be_hidden()
+
+
+def test_help_closes_with_escape_and_keys_do_not_reach_the_diagram(rr):
+    node(rr, "loc").click()
+    rr.locator("body").click(position={"x": 5, "y": 5})                 # off the text box, the piece stays selected
+    rr.get_by_test_id("rr-help").click()
+    rr.keyboard.press("Delete")                                         # not the selected piece behind the dialog
+    assert regex(rr) == "^loc-(?:abc|def)-[a-z]{4}$"
+    rr.keyboard.press("Escape")
+    expect(rr.get_by_test_id("rr-about")).to_be_hidden()
