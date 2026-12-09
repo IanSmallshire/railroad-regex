@@ -181,18 +181,24 @@
   /** An in-page yes / no question (a modal <dialog>): Escape, the backdrop or Keep says no. */
   function ask(question, detail, yes, onYes) {
     const back = document.activeElement;
+    let done = false;
+    // the answer acts at once (the dialog's own close event comes a moment later)
+    const finish = (ok) => {
+      if (done) return;
+      done = true;
+      if (dialog.open) dialog.close();
+      dialog.remove();
+      if (back && back.isConnected) back.focus();
+      if (ok) onYes();
+    };
     const dialog = h("dialog", { class: "rr-ask", "data-testid": "rr-ask", "aria-labelledby": "rr-ask-q" },
       h("p", { id: "rr-ask-q", class: "rr-ask-q" }, question),
       detail ? h("p", { class: "rr-ask-detail", "data-testid": "rr-ask-detail" }, detail) : null,
       h("div", { class: "rr-ask-buttons" },
-        h("button", { type: "button", "data-testid": "rr-ask-no", onclick: () => dialog.close("no") }, "Keep"),
-        h("button", { type: "button", class: "rr-ask-yes", "data-testid": "rr-ask-yes", onclick: () => dialog.close("yes") }, yes)));
-    dialog.addEventListener("click", (e) => { if (e.target === dialog) dialog.close("no"); });   // a click on the backdrop
-    dialog.addEventListener("close", () => {
-      dialog.remove();
-      if (back && back.isConnected) back.focus();
-      if (dialog.returnValue === "yes") onYes();
-    });
+        h("button", { type: "button", "data-testid": "rr-ask-no", onclick: () => finish(false) }, "Keep"),
+        h("button", { type: "button", class: "rr-ask-yes", "data-testid": "rr-ask-yes", onclick: () => finish(true) }, yes)));
+    dialog.addEventListener("click", (e) => { if (e.target === dialog) finish(false); });   // a click on the backdrop
+    dialog.addEventListener("close", () => finish(false));                                 // Escape
     document.body.append(dialog);
     dialog.showModal();
     dialog.querySelector("[data-testid=rr-ask-no]").focus();
