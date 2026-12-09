@@ -1,4 +1,6 @@
-/* Railroad regex builder: the diagram (SVG), the selected-piece pane, the output panes and building from examples. */
+/* Railroad regex builder: the diagram (SVG), the selected-piece pane, the output panes and building from examples.
+   Each top-level piece has a section colour, shared by the strip under it in the diagram, its part of the regex and
+   the characters it matched in the examples. */
 (function (RR) {
   "use strict";
 
@@ -85,7 +87,8 @@
     L.plus.append(g);
   }
 
-  function layoutSeq(items) {
+  /** `onPart(i, x, w)`: told where each piece went (for the section strips under the top level). */
+  function layoutSeq(items, onPart) {
     const parts = items.map(layoutNode);
     if (!parts.length) {
       const w = GAP * 1.4;
@@ -98,7 +101,9 @@
         let cx = x;
         line(L, cx, y, cx + GAP); plus(L, cx + GAP / 2, y, items, 0); cx += GAP;
         parts.forEach((p, i) => {
-          p.render(L, cx, y); cx += p.w;
+          p.render(L, cx, y);
+          if (onPart) onPart(i, cx, p.w);
+          cx += p.w;
           line(L, cx, y, cx + GAP); plus(L, cx + GAP / 2, y, items, i + 1); cx += GAP;
         });
       },
@@ -294,10 +299,11 @@
   const els = {};
 
   function render() {
-    const seq = layoutSeq(pattern.items);
+    const strips = [];
+    const seq = layoutSeq(pattern.items, (i, x, w) => strips.push({ i, x, w }));
     const startW = 30, endW = 30;
     const width = MARGIN * 2 + startW + seq.w + endW;
-    const height = MARGIN * 2 + seq.up + seq.down + 16;
+    const height = MARGIN * 2 + seq.up + seq.down + 24;
     const y = MARGIN + seq.up + 10;
     const scale = Math.min(1.35, Math.max(1, (els.diagram.clientWidth - 20) / width)); // use the room there is
     const svg = s("svg", { width: Math.round(width * scale), height: Math.round(height * scale), viewBox: `0 0 ${width} ${height}`, "data-testid": "rr-diagram", onclick: () => select(null) });
@@ -311,14 +317,19 @@
     line(L, xe, y, xe + endW - 15);
     L.shapes.append(s("g", { class: "rr-end" }, s("circle", { cx: xe + endW - 8, cy: y, r: 7, class: "rr-end-ring" }),
       s("circle", { cx: xe + endW - 8, cy: y, r: 3.5 }), s("text", { x: xe + endW - 8, y: y - 14 }, "end")));
+    // a strip in each top-level piece's section colour, the same colour as its characters in the matches
+    const sy = y + seq.down + 10;
+    for (const st of strips) {
+      L.frames.append(s("rect", { x: st.x + 2, y: sy, width: Math.max(4, st.w - 4), height: 4, rx: 2,
+        class: `rr-strip rr-sec-${st.i % RR.SECTION_COLOURS}`, "data-testid": "rr-strip", "data-section": st.i }));
+    }
     els.diagram.replaceChildren(svg);
     renderOutput();
     refreshEditor();
   }
 
   function renderOutput() {
-    const regex = RR.toRegex(pattern);
-    els.regex.textContent = regex;
+    renderRegex();
     els.sentence.textContent = RR.sentence(pattern);
     els.whole.checked = pattern.whole;
     if (document.activeElement !== els.name) els.name.value = pattern.name || "";
@@ -329,6 +340,44 @@
     renderTry();
   }
 
+  /** The regex with syntax colours, each top-level piece's part underlined in its section colour. */
+  function renderRegex() {
+    const tok = (re) => RR.tokens(re).map((t) => h("span", { class: `rr-tok rr-tok-${t.kind}` }, t.text));
+    const body = pattern.items.map((n, i) => {
+      const re = RR.nodeRegex(n);
+      return re ? h("span", { class: `rr-sec rr-sec-${i % RR.SECTION_COLOURS}`, title: RR.describeNode(n), "data-section": i,
+        onmouseenter: () => highlightSection(i), onmouseleave: () => highlightSection(null) }, tok(re)) : null;
+    });
+    const name = RR.validName(pattern.name) && pattern.name;
+    els.regex.replaceChildren(...[
+      pattern.whole ? h("span", { class: "rr-tok rr-tok-anchor" }, "^") : null,
+      name ? h("span", { class: "rr-tok rr-tok-group" }, `(?<${name}>`) : null,
+      ...body,
+      name ? h("span", { class: "rr-tok rr-tok-group" }, ")") : null,
+      pattern.whole ? h("span", { class: "rr-tok rr-tok-anchor" }, "$") : null].filter(Boolean)); // (null would show as "null")
+    // the text is the regex itself, even when the name is not valid yet
+    if (els.regex.textContent !== RR.toRegex(Object.assign({}, pattern, { name: name || "" }))) els.regex.textContent = RR.toRegex(pattern);
+  }
+
+  /** Hovering a section (in the regex or a match) lights it up everywhere. */
+  function highlightSection(i) {
+    document.querySelectorAll(".rr-sec-on").forEach((e) => e.classList.remove("rr-sec-on"));
+    if (i === null) return;
+    const id = pattern.items[i] && pattern.items[i].id;
+    document.querySelectorAll(`[data-section="${i}"]`).forEach((e) => e.classList.add("rr-sec-on"));
+    if (id) document.querySelectorAll(`#rr-diagram [data-id="${id}"]`).forEach((e) => e.classList.add("rr-sec-on"));
+  }
+
+  /** A value split into its coloured sections. */
+  function coloured(value, sections) {
+    const r = RR.sectionsOf(pattern, value, sections);
+    return { matched: r.matched, nodes: r.parts.map((part) => (part.section < 0
+      ? h("span", { class: "rr-outside" }, part.text)
+      : h("span", { class: `rr-sec rr-sec-${part.section % RR.SECTION_COLOURS}`, "data-section": part.section,
+        title: RR.describeNode(pattern.items[part.section]),
+        onmouseenter: () => highlightSection(part.section), onmouseleave: () => highlightSection(null) }, part.text))) };
+  }
+
   function compiled() {
     try { return new RegExp(RR.toRegex(Object.assign({}, pattern, { name: RR.validName(pattern.name) ? pattern.name : "" })), "u"); }
     catch (_) { return null; }
@@ -337,18 +386,18 @@
   function renderExamples() {
     const re = compiled();
     const list = pattern.items.length ? RR.examples(pattern, 8) : [];
+    const sections = RR.sectionRegex(pattern);
     els.examples.replaceChildren(...list.map((v) => h("li", { class: re && re.test(v) ? "" : "rr-bad", "data-testid": "rr-example" },
-      h("code", {}, v === "" ? "(empty)" : v))));
+      h("code", {}, v === "" ? "(empty)" : coloured(v, sections).nodes))));
   }
 
   function renderTry() {
     const re = compiled();
     const lines = els.tryInput.value.split("\n").filter((l) => l.length);
+    const sections = RR.sectionRegex(pattern);
     els.tryOut.replaceChildren(...lines.map((l) => {
       const m = re ? re.exec(l) : null;
-      const shown = m && !pattern.whole && m[0]
-        ? [l.slice(0, m.index), h("mark", {}, m[0]), l.slice(m.index + m[0].length)]
-        : [l];
+      const shown = m ? (sections ? coloured(l, sections).nodes : l) : l;
       return h("li", { class: m ? "rr-yes" : "rr-no", "data-testid": "rr-try-result" }, h("span", { class: "rr-tick" }, m ? "✓" : "✗"), h("code", {}, shown));
     }));
   }
@@ -634,52 +683,62 @@
 
   /** Draw a pasted regex. */
   function explain() {
-    const { pattern: built, notes, error } = RR.parse(els.explainInput.value);
-    els.explainError.textContent = error || "";
-    els.explainError.hidden = !error;
-    if (!built) { els.explainNotes.replaceChildren(...notes.map((n) => h("li", {}, n))); return; }
+    const { pattern: built, notes, error } = RR.parse(els.input.value);
+    els.inputError.textContent = error || "";
+    els.inputError.hidden = !error;
+    els.inputSame.textContent = "";
+    if (!built) { els.notes.replaceChildren(...notes.map((n) => h("li", {}, n))); return; }
     change(() => { pattern = built; });
     select(null);
-    els.explainNotes.replaceChildren(...notes.map((n) => h("li", {}, n)));
+    els.notes.replaceChildren(...notes.map((n) => h("li", {}, n)));
     const back = RR.toRegex(built);
-    const src = els.explainInput.value.trim().replace(/^\/([\s\S]*)\/[a-z]*$/, "$1");
-    els.explainSame.textContent = back === src ? "The diagram gives back the same regex." : `The diagram writes it as ${back}`;
+    const src = els.input.value.trim().replace(/^\/([\s\S]*)\/[a-z]*$/, "$1");
+    els.inputSame.textContent = back === src ? "The diagram gives back the same regex." : `The diagram writes it as ${back}`;
   }
 
   function learn() {
-    const values = els.learnInput.value.split(/\r?\n/);
+    const values = els.input.value.split(/\r?\n/);
     const { pattern: built, notes, delimiters } = RR.infer(values);
-    if (!built.items.length) { els.learnNotes.replaceChildren(h("li", {}, notes[0])); return; }
+    els.inputError.hidden = true;
+    els.inputSame.textContent = "";
+    if (!built.items.length) { els.notes.replaceChildren(h("li", {}, notes[0])); return; }
     change(() => { built.name = pattern.name; pattern = built; });
     select(null);
     const keys = new Set(delimiters.map((d) => d.text));
-    els.learnNotes.replaceChildren(...notes.map((n) => h("li", keys.has(n) ? { class: "rr-note-key", "data-testid": "rr-delimiter" } : {}, n)));
+    els.notes.replaceChildren(...notes.map((n) => h("li", keys.has(n) ? { class: "rr-note-key", "data-testid": "rr-delimiter" } : {}, n)));
     // show them against the new pattern
     els.tryInput.value = values.map((v) => v.trim()).filter((v) => v).join("\n");
+    showTab("try");
     renderTry();
+  }
+
+  function showTab(name) {
+    for (const t of ["examples", "try"]) {
+      document.getElementById(`rr-tab-${t}`).setAttribute("aria-selected", String(t === name));
+      document.getElementById(`rr-panel-${t}`).hidden = t !== name;
+    }
   }
 
   // --- wiring ------------------------------------------------------------------------------------
   function init() {
     for (const id of ["diagram", "editor", "regex", "sentence", "whole", "name", "nameError", "examples", "tryInput", "tryOut", "undo", "redo",
-      "preset", "copy", "more", "learnInput", "learnGo", "learnNotes", "resetLayout", "explainInput", "explainGo", "explainNotes", "explainError", "explainSame"])
+      "preset", "new", "copy", "more", "input", "learnGo", "explainGo", "notes", "inputError", "inputSame"])
       els[id] = document.getElementById(`rr-${id}`);
-    const dock = RR.dock(document.getElementById("rr-dock"));
-    els.resetLayout.addEventListener("click", () => dock.reset());
-    window.addEventListener("rr-layout", () => render()); // the diagram's width may have changed
-    // From examples: paste, type or drop values (or a text file) and build a first diagram
+    // Start from values or a regex: one box, a button for each (values, or a text file, can be dropped on it)
     els.learnGo.addEventListener("click", learn);
     els.explainGo.addEventListener("click", explain);
-    els.explainInput.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); explain(); } });
-    els.learnInput.addEventListener("dragover", (e) => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); });
-    els.learnInput.addEventListener("drop", async (e) => {
+    els.input.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); explain(); } });
+    els.input.addEventListener("dragover", (e) => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); });
+    els.input.addEventListener("drop", async (e) => {
       const files = Array.from(e.dataTransfer.files || []);
       if (!files.length) return; // dropped text: the box takes it itself
       e.preventDefault();
       const texts = await Promise.all(files.map((f) => f.text()));
-      els.learnInput.value = (els.learnInput.value ? els.learnInput.value.replace(/\n?$/, "\n") : "") + texts.join("\n");
+      els.input.value = (els.input.value ? els.input.value.replace(/\n?$/, "\n") : "") + texts.join("\n");
       learn();
     });
+    for (const t of ["examples", "try"]) document.getElementById(`rr-tab-${t}`).addEventListener("click", () => showTab(t));
+    els.new.addEventListener("click", () => { change(() => { pattern = RR.presets.Empty(); }); select(null); });
     els.whole.addEventListener("change", () => change(() => { pattern.whole = els.whole.checked; }));
     els.name.addEventListener("input", () => change(() => { pattern.name = els.name.value.trim(); }, "name"));
     els.tryInput.addEventListener("input", renderTry);
@@ -691,7 +750,7 @@
       catch (_) { els.copy.textContent = "Select and Ctrl+C"; }
       setTimeout(() => { els.copy.textContent = "Copy"; }, 1500);
     });
-    els.preset.append(...Object.keys(RR.presets).map((k) => h("option", { value: k }, k)));
+    els.preset.append(...Object.keys(RR.presets).filter((k) => k !== "Empty").map((k) => h("option", { value: k }, k)));
     els.preset.addEventListener("change", () => {
       const make = RR.presets[els.preset.value];
       els.preset.value = "";

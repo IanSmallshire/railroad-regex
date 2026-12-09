@@ -6,77 +6,82 @@
   <title>Railroad regex builder (experiment)</title>
   <link rel="stylesheet" href="style.css">
   <script src="model.js"></script>
-  <script src="dock.js"></script>
   <script src="diagram.js"></script>
 </head>
 <body>
   <header class="rr-header">
     <h1>Railroad regex builder <span class="rr-tag">experiment</span></h1>
-    <p>Build a naming pattern from left to right without writing regex. Click a grey <b>+</b> to add a piece, click a piece to change it.
-      Drag a pane by its title bar to move it.</p>
-    <div class="rr-row">
-      <select id="rr-preset" aria-label="Start from" data-testid="rr-preset"><option value="">Start from…</option></select>
-      <button type="button" id="rr-undo" title="Undo (Ctrl+Z)">↶ Undo</button>
-      <button type="button" id="rr-redo" title="Redo (Ctrl+Y)">↷ Redo</button>
-      <span class="rr-spacer"></span>
-      <button type="button" id="rr-resetLayout" class="rr-small" title="Put the panes back where they started">Reset layout</button>
-    </div>
+    <p>Build a naming pattern from left to right without writing regex. Click a grey <b>+</b> to add a piece, click a piece to change it.</p>
   </header>
 
-  <main id="rr-dock" class="rr-dock">
-    <section class="rr-pane" data-pane="piece" data-wide="false">
-      <h2>Selected piece</h2>
+  <main class="rr-layout">
+    <!-- M: start something new -->
+    <section class="rr-pane rr-area-menu" aria-labelledby="rr-menu-title">
+      <h2 id="rr-menu-title">Start</h2>
+      <button type="button" id="rr-new" data-testid="rr-new" title="Start an empty diagram">＋ New</button>
+      <select id="rr-preset" aria-label="Start from an example" data-testid="rr-preset"><option value="">Examples…</option></select>
+      <div class="rr-row rr-undo-row">
+        <button type="button" id="rr-undo" title="Undo (Ctrl+Z)">↶ Undo</button>
+        <button type="button" id="rr-redo" title="Redo (Ctrl+Y)">↷ Redo</button>
+      </div>
+    </section>
+
+    <!-- start from values or from a regex -->
+    <section class="rr-pane rr-area-input" aria-labelledby="rr-input-title">
+      <h2 id="rr-input-title">Start from values or a regex</h2>
+      <textarea id="rr-input" rows="3" spellcheck="false" class="rr-mono-input" data-testid="rr-input"
+        placeholder="Real values, one per line (or drop a text file):&#10;loc-abc-wxyz&#10;loc-def-abcd     … or a regex: ^loc-(?:abc|def)-[a-z]{4}$"></textarea>
+      <div class="rr-row">
+        <button type="button" id="rr-learnGo" data-testid="rr-learn-go" title="Compare the values and draw a first diagram">Build from these values</button>
+        <button type="button" id="rr-explainGo" data-testid="rr-explain-go" title="Read the regex and draw it (Ctrl+Enter)">Decode this regex</button>
+        <small>replaces the diagram (Undo brings it back)</small>
+      </div>
+      <p id="rr-inputError" class="rr-error" data-testid="rr-explain-error" hidden></p>
+      <p id="rr-inputSame" class="rr-hint" data-testid="rr-explain-same"></p>
+      <ul id="rr-notes" class="rr-notes" data-testid="rr-notes"></ul>
+    </section>
+
+    <!-- 1: the selected piece -->
+    <section class="rr-pane rr-area-piece" aria-labelledby="rr-piece-title">
+      <h2 id="rr-piece-title">Selected piece</h2>
       <div id="rr-editor" class="rr-editor" data-testid="rr-editor"></div>
     </section>
 
-    <section class="rr-pane" data-pane="diagram" data-wide="rest">
-      <h2>Diagram</h2>
+    <!-- the diagram -->
+    <section class="rr-pane rr-area-diagram" aria-labelledby="rr-diagram-title">
+      <h2 id="rr-diagram-title">Diagram</h2>
       <div class="rr-canvas" id="rr-diagram" aria-label="Pattern diagram"></div>
     </section>
 
-    <section class="rr-pane" data-pane="regex">
-      <h2>Regex</h2>
-      <div class="rr-row"><code id="rr-regex" class="rr-regex" data-testid="rr-regex"></code><button type="button" id="rr-copy">Copy</button></div>
+    <!-- 2: the regex and what it says -->
+    <section class="rr-pane rr-area-regex" aria-labelledby="rr-regex-title">
+      <h2 id="rr-regex-title">Regex</h2>
+      <div class="rr-regex-box"><code id="rr-regex" class="rr-regex" data-testid="rr-regex"></code>
+        <button type="button" id="rr-copy" class="rr-small">Copy</button></div>
       <label class="rr-check"><input type="checkbox" id="rr-whole" data-testid="rr-whole"> must match the whole value (adds ^ … $)</label>
       <label class="rr-check">capture name <input type="text" id="rr-name" class="rr-extra" placeholder="e.g. storage_account" spellcheck="false" data-testid="rr-name"></label>
       <small id="rr-nameError" class="rr-error" hidden>A name is letters, digits and _ and does not start with a digit.</small>
-      <small>In AzureAnon a capture name is the category the match is added to.</small>
-    </section>
-
-    <section class="rr-pane" data-pane="words">
-      <h2>In words</h2>
+      <small class="rr-hint">In AzureAnon a capture name is the category the match is added to.</small>
+      <h3>In words</h3>
       <p id="rr-sentence" data-testid="rr-sentence"></p>
     </section>
 
-    <section class="rr-pane" data-pane="examples">
-      <h2>Examples it matches</h2>
-      <div class="rr-row"><button type="button" id="rr-more" class="rr-small">↻ More examples</button></div>
-      <ul id="rr-examples" class="rr-examples"></ul>
-    </section>
-
-    <section class="rr-pane" data-pane="explain">
-      <h2>Explain a regex</h2>
-      <small>Paste a regex to see it as a diagram (and in words). You can then change it here.</small>
-      <textarea id="rr-explainInput" rows="2" spellcheck="false" class="rr-mono-input" placeholder="^loc-(?:abc|def)-[a-z]{4}$" data-testid="rr-explain"></textarea>
-      <div class="rr-row"><button type="button" id="rr-explainGo" data-testid="rr-explain-go">Draw this regex</button>
-        <small>replaces the diagram (Undo brings it back)</small></div>
-      <p id="rr-explainError" class="rr-error" data-testid="rr-explain-error" hidden></p>
-      <p id="rr-explainSame" class="rr-hint" data-testid="rr-explain-same"></p>
-      <ul id="rr-explainNotes" class="rr-notes" data-testid="rr-explain-notes"></ul>
-    </section>
-    <section class="rr-pane" data-pane="learn">
-      <h2>From examples</h2>
-      <small>Paste or drop some real values (one per line, or a text file). They are compared to draw a first diagram, which you can then adjust.</small>
-      <textarea id="rr-learnInput" rows="5" spellcheck="false" placeholder="loc-abc-wxyz&#10;loc-def-abcd&#10;loc-abc-qrst" data-testid="rr-learn"></textarea>
-      <div class="rr-row"><button type="button" id="rr-learnGo" data-testid="rr-learn-go">Build diagram from these</button>
-        <small>replaces the diagram (Undo brings it back)</small></div>
-      <ul id="rr-learnNotes" class="rr-notes" data-testid="rr-learn-notes"></ul>
-    </section>
-
-    <section class="rr-pane" data-pane="try">
-      <h2>Try your own</h2>
-      <textarea id="rr-tryInput" rows="4" spellcheck="false" placeholder="one value per line" data-testid="rr-try"></textarea>
-      <ul id="rr-tryOut" class="rr-try"></ul>
+    <!-- 3: what it matches -->
+    <section class="rr-pane rr-area-tabs">
+      <div class="rr-tabs" role="tablist">
+        <button type="button" role="tab" id="rr-tab-examples" data-testid="rr-tab-examples" aria-controls="rr-panel-examples" aria-selected="true">Examples it matches</button>
+        <button type="button" role="tab" id="rr-tab-try" data-testid="rr-tab-try" aria-controls="rr-panel-try" aria-selected="false">Try your own</button>
+        <span class="rr-spacer"></span>
+        <small class="rr-hint">Colours show which part of the diagram matched which characters.</small>
+      </div>
+      <div role="tabpanel" id="rr-panel-examples" aria-labelledby="rr-tab-examples">
+        <div class="rr-row"><button type="button" id="rr-more" class="rr-small">↻ More examples</button></div>
+        <ul id="rr-examples" class="rr-examples"></ul>
+      </div>
+      <div role="tabpanel" id="rr-panel-try" aria-labelledby="rr-tab-try" hidden>
+        <textarea id="rr-tryInput" rows="4" spellcheck="false" placeholder="one value per line" data-testid="rr-try"></textarea>
+        <ul id="rr-tryOut" class="rr-try"></ul>
+      </div>
     </section>
   </main>
 </body>

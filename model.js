@@ -460,6 +460,75 @@
     return { pattern: { whole: true, name: "", items }, notes: summary.map((d) => d.text).concat(notes), delimiters: summary };
   };
 
+  // --- colouring -----------------------------------------------------------------------------------
+  /** Regex tokens for syntax colouring: [{text, kind}], kind one of
+      lit, esc, class, group, alt, quant, anchor, any. Joining the texts gives the regex back. */
+  RR.tokens = function (re) {
+    const out = [];
+    let i = 0;
+    const push = (text, kind) => {
+      const last = out[out.length - 1];
+      if (kind === "lit" && last && last.kind === "lit") last.text += text; else out.push({ text, kind });
+    };
+    while (i < re.length) {
+      const c = re[i];
+      if (c === "\\") { push(re.slice(i, i + 2), /[wdsWDSbB]/.test(re[i + 1] || "") ? "class" : "esc"); i += 2; continue; }
+      if (c === "[") {
+        let j = i + 1;
+        if (re[j] === "^") j++;
+        while (j < re.length && re[j] !== "]") j += re[j] === "\\" ? 2 : 1;
+        push(re.slice(i, j + 1), "class"); i = j + 1; continue;
+      }
+      if (c === "(") {
+        const m = /^\((?:\?(?:<=|<!|=|!|:|P?<[A-Za-z_][A-Za-z0-9_]*>))?/.exec(re.slice(i));
+        push(m[0], "group"); i += m[0].length; continue;
+      }
+      if (c === ")") { push(")", "group"); i++; continue; }
+      if (c === "|") { push("|", "alt"); i++; continue; }
+      if (c === "^" || c === "$") { push(c, "anchor"); i++; continue; }
+      if (c === ".") { push(".", "any"); i++; continue; }
+      const q = /^(?:[*+?]|\{\d+(?:,\d*)?\})\??/.exec(re.slice(i));
+      if (q) { push(q[0], "quant"); i += q[0].length; continue; }
+      push(c, "lit"); i++;
+    }
+    return out;
+  };
+
+  RR.SECTION_COLOURS = 8;
+
+  /** A regex with each top-level piece in its own group, to find which characters each piece matched:
+      {re (with indices), groups: [name per piece, or null when the piece is empty]} or null when that cannot be
+      done safely (back references count groups, and extra groups would shift them). */
+  RR.sectionRegex = function (pattern) {
+    const frags = pattern.items.map(RR.nodeRegex);
+    if (frags.some((f) => /\\[1-9]/.test(f))) return null;
+    const groups = frags.map((f, i) => (f ? `rr_s${i}` : null));
+    const body = frags.map((f, i) => (f ? `(?<${groups[i]}>${f})` : "")).join("");
+    try { return { re: new RegExp(pattern.whole ? `^${body}$` : body, "d"), groups }; } catch (_) { return null; }
+  };
+
+  /** The parts of a value: [{text, section}] with section the piece index (or -1 outside the match), and whether it
+      matched. */
+  RR.sectionsOf = function (pattern, value, sections) {
+    const sr = sections === undefined ? RR.sectionRegex(pattern) : sections;
+    const m = sr && sr.re.exec(value);
+    if (!m) return { matched: false, parts: [{ text: value, section: -1 }] };
+    const marks = [];
+    sr.groups.forEach((g, i) => {
+      const span = g && m.indices.groups && m.indices.groups[g];
+      if (span && span[1] > span[0]) marks.push({ from: span[0], to: span[1], section: i });
+    });
+    const parts = [];
+    let at = 0;
+    for (const k of marks) {
+      if (k.from > at) parts.push({ text: value.slice(at, k.from), section: -1 });
+      parts.push({ text: value.slice(k.from, k.to), section: k.section });
+      at = k.to;
+    }
+    if (at < value.length) parts.push({ text: value.slice(at), section: -1 });
+    return { matched: true, parts };
+  };
+
   // --- reading a regex ---------------------------------------------------------------------------
   // RR.parse turns a regex back into pieces so it can be drawn. What has no piece of its own (\b, back references,
   // inline flags …) is kept as a "raw" piece, written as it was, so the regex the diagram gives back still works.

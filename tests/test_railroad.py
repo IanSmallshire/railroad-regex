@@ -78,7 +78,7 @@ def test_capture_name(rr):
 # --- building in the diagram ---------------------------------------------------------------------
 
 def start_empty(rr):
-    rr.get_by_test_id("rr-preset").select_option("Empty")
+    rr.get_by_test_id("rr-new").click()
     assert regex(rr) == "^$"
 
 
@@ -136,6 +136,7 @@ def test_delete_undo_redo(rr):
 
 
 def test_try_your_own_values(rr):
+    rr.get_by_test_id("rr-tab-try").click()
     rr.get_by_test_id("rr-try").fill("loc-abc-wxyz\nloc-xyz-wxyz\nloc-def-abcd")
     results = rr.get_by_test_id("rr-try-result")
     expect(results).to_have_count(3)
@@ -188,34 +189,81 @@ def test_undo_after_selecting_edits_the_restored_piece(rr):
     assert regex(rr) == "^site-(?:abc|def)-[a-z]{4}$"
 
 
-# --- movable panes ------------------------------------------------------------------------------------
+# --- layout ------------------------------------------------------------------------------------------
 
-def order(rr):
-    return rr.evaluate("Array.from(document.querySelectorAll('#rr-dock > .rr-pane')).map(p => p.dataset.pane)")
-
-
-def pane(rr, name):
-    return rr.locator(f".rr-pane[data-pane={name}]")
+def area(rr, name):
+    return rr.locator(f".rr-area-{name}").bounding_box()
 
 
-def test_panes_move_with_their_buttons_and_stay_moved(rr):
-    first = order(rr)
-    assert first[:2] == ["piece", "diagram"]
-    pane(rr, "try").get_by_test_id("rr-pane-earlier").click()
-    assert order(rr).index("try") == first.index("try") - 1
-    pane(rr, "piece").get_by_test_id("rr-pane-wide").click()          # one column -> full row
-    expect(pane(rr, "piece")).to_have_attribute("data-wide", "true")
-    rr.reload()
-    rr.wait_for_selector("body[data-ready=true]")
-    assert order(rr).index("try") == first.index("try") - 1
-    expect(pane(rr, "piece")).to_have_attribute("data-wide", "true")
-    rr.get_by_role("button", name="Reset layout").click()
-    assert order(rr) == first
+def test_the_layout_follows_the_sketch(rr):
+    menu, inp, piece, regex_, diagram, tabs = (area(rr, n) for n in ["menu", "input", "piece", "regex", "diagram", "tabs"])
+    assert menu["x"] < inp["x"] and abs(menu["y"] - inp["y"]) < 2           # M | values or a regex
+    assert piece["y"] > menu["y"] and abs(piece["x"] - menu["x"]) < 2       # 1 under M
+    assert regex_["y"] > piece["y"] + piece["height"] - 1                    # 2 under 1
+    assert abs(diagram["y"] - piece["y"]) < 2 and diagram["x"] > piece["x"]  # the diagram beside 1 and 2
+    assert diagram["y"] + diagram["height"] >= regex_["y"] + regex_["height"] - 1
+    assert tabs["y"] > diagram["y"] + diagram["height"] - 1 and abs(tabs["x"] - diagram["x"]) < 2   # 3 under the diagram
+    assert piece["width"] < diagram["width"] / 2
 
 
-def test_panes_move_by_dragging_their_title_bar(rr):
-    pane(rr, "try").get_by_test_id("rr-pane-bar").drag_to(pane(rr, "piece"), target_position={"x": 20, "y": 10})
-    assert order(rr)[0] == "try"                                      # dropped on the left half of a narrow pane: before it
+def test_the_selected_piece_pane_keeps_one_height(rr):
+    empty = area(rr, "piece")["height"]
+    node(rr, "def").click()
+    rr.get_by_test_id("rr-repeat-kind").select_option("between")
+    assert area(rr, "piece")["height"] == empty
+    node(rr, "a–z").click()
+    assert area(rr, "piece")["height"] == empty
+    # the tallest piece (a named group) fits without scrolling
+    rr.get_by_test_id("rr-input").fill(r"(?<tenant_name>[a-z0-9][a-z0-9-]{0,62})\.com")
+    rr.get_by_test_id("rr-explain-go").click()
+    rr.get_by_test_id("rr-group-tab").click()
+    rr.get_by_test_id("rr-repeat-kind").select_option("between")
+    assert rr.get_by_test_id("rr-editor").evaluate("e => e.scrollHeight <= e.clientHeight + 1")
+
+
+def test_examples_and_try_your_own_are_tabs(rr):
+    expect(rr.get_by_test_id("rr-example").first).to_be_visible()
+    expect(rr.get_by_test_id("rr-try")).to_be_hidden()
+    rr.get_by_test_id("rr-tab-try").click()
+    expect(rr.get_by_test_id("rr-try")).to_be_visible()
+    expect(rr.get_by_test_id("rr-example").first).to_be_hidden()
+    expect(rr.get_by_test_id("rr-tab-try")).to_have_attribute("aria-selected", "true")
+
+
+# --- colours ------------------------------------------------------------------------------------------
+
+def test_the_regex_is_syntax_coloured(rr):
+    kinds = call(rr, "RR.tokens(args[0]).map(t => t.kind + ':' + t.text)", r"^(?<n>a\.[a-z]{2,}|\d+)?.$")
+    assert kinds == ["anchor:^", "group:(?<n>", "lit:a", "esc:\\.", "class:[a-z]", "quant:{2,}", "alt:|", "class:\\d",
+                     "quant:+", "group:)", "quant:?", "any:.", "anchor:$"]
+    assert rr.locator("#rr-regex .rr-tok-class").first.inner_text() == "[a-z]"
+    assert regex(rr) == "^loc-(?:abc|def)-[a-z]{4}$"                       # the text is still the regex
+
+
+def test_each_section_has_one_colour_in_the_regex_the_diagram_and_the_matches(rr):
+    # loc, -, one of, -, [a-z]{4}: five sections
+    expect(rr.get_by_test_id("rr-strip")).to_have_count(5)
+    assert rr.locator("#rr-regex .rr-sec-2").inner_text() == "(?:abc|def)"
+    first = rr.get_by_test_id("rr-example").first
+    assert first.locator(".rr-sec-0").inner_text() == "loc"
+    assert first.locator(".rr-sec-4").inner_text().isalpha()
+    rr.get_by_test_id("rr-tab-try").click()
+    rr.get_by_test_id("rr-try").fill("loc-def-wxyz")
+    out = rr.get_by_test_id("rr-try-result")
+    assert out.locator(".rr-sec-2").inner_text() == "def"
+    # hovering a section lights it up in the diagram too
+    rr.locator("#rr-regex .rr-sec-2").hover()
+    expect(rr.locator("#rr-diagram .rr-choice.rr-sec-on")).to_have_count(1)
+
+
+def test_sections_skip_text_before_a_match(rr):
+    p = call(rr, "RR.parse(args[0]).pattern", TENANT_RE)
+    parts = call(rr, "RR.sectionsOf(args[0], args[1]).parts", p, "x me@contoso.onmicrosoft.com or fab-rikam.onmicrosoft.com")
+    assert [(x["text"], x["section"]) for x in parts] == [
+        ("x me@contoso.onmicrosoft.com or ", -1), ("fab-rikam", 1), (".onmicrosoft.com", 2)]
+
+
+TENANT_RE = r"(?<![\w.@-])(?<tenant_name>[a-z0-9][a-z0-9-]{0,62})\.onmicrosoft\.com"
 
 
 # --- from examples ----------------------------------------------------------------------------------
@@ -238,10 +286,10 @@ def test_infer_from_examples(rr, values, expected):
 
 def test_build_the_diagram_from_pasted_values(rr):
     start_empty(rr)
-    rr.get_by_test_id("rr-learn").fill("loc-abc-wxyz\nloc-def-abcd\n\nloc-abc-qrst\n")
+    rr.get_by_test_id("rr-input").fill("loc-abc-wxyz\nloc-def-abcd\n\nloc-abc-qrst\n")
     rr.get_by_test_id("rr-learn-go").click()
     assert regex(rr) == "^loc-(?:abc|def)-[a-z]{4}$"
-    expect(rr.get_by_test_id("rr-learn-notes")).to_contain_text("3 values, 1 shape")
+    expect(rr.get_by_test_id("rr-notes")).to_contain_text("3 values, 1 shape")
     results = rr.get_by_test_id("rr-try-result")
     expect(results).to_have_count(3)                                 # the values are tried against the new pattern
     assert {r.get_attribute("class") for r in results.all()} == {"rr-yes"}
@@ -252,7 +300,7 @@ def test_build_the_diagram_from_pasted_values(rr):
 def test_drop_a_text_file_of_values(rr):
     data = rr.evaluate_handle("""() => { const dt = new DataTransfer();
         dt.items.add(new File(["kv-shop-prd\\nkv-pay-dev\\nkv-pay-prd\\n"], "names.txt", {type: "text/plain"})); return dt; }""")
-    rr.get_by_test_id("rr-learn").dispatch_event("drop", {"dataTransfer": data})
+    rr.get_by_test_id("rr-input").dispatch_event("drop", {"dataTransfer": data})
     expect(rr.get_by_test_id("rr-regex")).to_have_text("^kv-(?:pay|shop)-(?:dev|prd)$")
 
 
@@ -352,10 +400,10 @@ def test_a_sometimes_missing_delimiter_is_optional_not_a_second_copy(rr):
 
 
 def test_the_delimiter_summary_is_shown_first(rr):
-    rr.get_by_test_id("rr-learn").fill("\n".join(NAMES))
+    rr.get_by_test_id("rr-input").fill("\n".join(NAMES))
     rr.get_by_test_id("rr-learn-go").click()
     expect(rr.get_by_test_id("rr-delimiter")).to_have_text(['Delimiter "-": mandatory in 4 places; optional in 1 place (after "t9r4")'])
-    expect(rr.get_by_test_id("rr-learn-notes").locator("li").first).to_have_attribute("data-testid", "rr-delimiter")
+    expect(rr.get_by_test_id("rr-notes").locator("li").first).to_have_attribute("data-testid", "rr-delimiter")
     expect(rr.get_by_test_id("rr-choice")).to_have_count(2)          # one diagram, not two copies
 
 
@@ -428,19 +476,19 @@ def test_the_tenant_regex_pieces(rr):
 
 
 def test_an_invalid_regex_says_why(rr):
-    rr.get_by_test_id("rr-explain").fill("(a+")
+    rr.get_by_test_id("rr-input").fill("(a+")
     rr.get_by_test_id("rr-explain-go").click()
     expect(rr.get_by_test_id("rr-explain-error")).to_contain_text("Unterminated group")
     assert regex(rr) == "^loc-(?:abc|def)-[a-z]{4}$"         # the diagram is left alone
 
 
 def test_explain_draws_the_regex_and_undo_brings_the_old_one_back(rr):
-    rr.get_by_test_id("rr-explain").fill(TENANT)
-    rr.get_by_test_id("rr-explain").press("Enter")
+    rr.get_by_test_id("rr-input").fill(TENANT)
+    rr.get_by_test_id("rr-input").press("Control+Enter")
     assert regex(rr) == TENANT
     expect(rr.get_by_test_id("rr-explain-same")).to_have_text("The diagram gives back the same regex.")
     expect(rr.get_by_test_id("rr-group-tab")).to_have_text(["not just after ▾", "saved as tenant_name ▾"])
-    expect(rr.get_by_test_id("rr-explain-notes")).to_contain_text('saves what it matches under the name "tenant_name"')
+    expect(rr.get_by_test_id("rr-notes")).to_contain_text('saves what it matches under the name "tenant_name"')
     # the examples it draws really match
     for v in rr.get_by_test_id("rr-example").all_inner_texts():
         assert re.search(r"(?<![\w.@-])(?P<t>[a-z0-9][a-z0-9-]{0,62})\.onmicrosoft\.com", v)
@@ -449,7 +497,7 @@ def test_explain_draws_the_regex_and_undo_brings_the_old_one_back(rr):
 
 
 def test_a_group_can_be_named_and_turned_into_a_check(rr):
-    rr.get_by_test_id("rr-explain").fill(TENANT)
+    rr.get_by_test_id("rr-input").fill(TENANT)
     rr.get_by_test_id("rr-explain-go").click()
     rr.get_by_test_id("rr-group-tab").nth(1).click()
     rr.get_by_test_id("rr-group-name").fill("tenant")
@@ -457,20 +505,3 @@ def test_a_group_can_be_named_and_turned_into_a_check(rr):
     rr.get_by_test_id("rr-group-tab").first.click()
     rr.get_by_test_id("rr-look").select_option("behind")
     assert regex(rr).startswith(r"(?<=[\w.@-])")
-
-
-def test_the_selected_piece_is_a_narrow_pane_left_of_the_diagram(rr):
-    piece, diagram = pane(rr, "piece").bounding_box(), pane(rr, "diagram").bounding_box()
-    assert abs(piece["y"] - diagram["y"]) < 2                          # the same row
-    assert piece["x"] + piece["width"] < diagram["x"]                  # on its left
-    assert piece["width"] < diagram["width"] / 2
-    node(rr, "def").click()
-    editor = rr.get_by_test_id("rr-editor")
-    label = editor.locator(".rr-field > label").first.bounding_box()
-    value = rr.get_by_test_id("rr-text").bounding_box()
-    assert abs(label["y"] - value["y"]) < 12 and label["x"] + label["width"] <= value["x"]   # label, then value
-    pane(rr, "diagram").get_by_test_id("rr-pane-wide").click()        # rest -> one column
-    expect(pane(rr, "diagram")).to_have_attribute("data-wide", "false")
-    pane(rr, "diagram").get_by_test_id("rr-pane-wide").click()        # -> full row
-    pane(rr, "diagram").get_by_test_id("rr-pane-wide").click()        # -> rest of the row again
-    expect(pane(rr, "diagram")).to_have_attribute("data-wide", "rest")

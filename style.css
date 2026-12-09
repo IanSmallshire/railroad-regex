@@ -3,6 +3,7 @@
   --track: #8c8f96; --ghost: #5a5d63; --accent: #3574f0;
   --text: #3574f0; --chars: #3fb950; --any: #d29922; --choice: #a371f7; --group: #2aacb8; --danger: #e5534b; --look: #db6d28; --raw: #8b949e;
   --fill: 0.16;
+  --piece-h: 29rem; /* the selected-piece pane: as tall as its tallest content (a named group, measured: 405px) */
   color-scheme: dark;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px;
 }
@@ -25,25 +26,69 @@ code, .rr-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, mon
 .rr-spacer { flex: 1; }
 
 main { padding: 0 1.2rem 2rem; }
-/* --- the dock: movable panes --- */
-.rr-dock { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 0.8rem; align-items: start; }
+/* --- the layout ---------------------------------------------------------------------------------
+   start  | values or a regex
+   piece  | diagram
+   regex  | diagram
+          | examples / try (tabs)                                                                      */
+.rr-layout { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 0.8rem; align-items: start;
+  grid-template-areas: "menu input" "piece diagram" "regex diagram" ". tabs"; }
+.rr-area-menu { grid-area: menu; align-self: stretch; }
+.rr-area-input { grid-area: input; align-self: stretch; }
+.rr-area-piece { grid-area: piece; height: var(--piece-h); }
+.rr-area-diagram { grid-area: diagram; align-self: stretch; }
+.rr-area-regex { grid-area: regex; }
+.rr-area-tabs { grid-area: tabs; }
+@media (max-width: 860px) {
+  .rr-layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: "menu" "input" "diagram" "piece" "regex" "tabs"; }
+  .rr-area-piece { height: auto; }
+}
 .rr-pane { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 0 0.8rem 0.7rem;
   display: flex; flex-direction: column; gap: 0.45rem; min-width: 0; position: relative; }
-.rr-pane[data-wide="true"] { grid-column: 1 / -1; }
-.rr-pane[data-wide="rest"] { grid-column: 2 / -1; }   /* beside the one-column pane before it */
-@media (max-width: 760px) { .rr-pane[data-wide="rest"] { grid-column: 1 / -1; } }
-.rr-pane-bar { display: flex; align-items: center; gap: 0.35rem; margin: 0 -0.8rem; padding: 0.3rem 0.5rem 0.3rem 0.6rem;
-  border-bottom: 1px solid var(--border); border-radius: 8px 8px 0 0; cursor: grab; user-select: none; background: var(--raised); }
-.rr-pane-bar:active { cursor: grabbing; }
-.rr-pane-bar h2 { flex: 1; margin: 0; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
-.rr-grip { color: var(--muted); font-size: 0.9rem; }
-.rr-pane-btn { border: none; background: none; color: var(--muted); padding: 0 0.3rem; font-size: 0.75rem; }
-.rr-pane-btn:hover:not(:disabled) { color: var(--fg); }
-.rr-dragging { opacity: 0.45; }
-.rr-drop-before { box-shadow: -4px 0 0 var(--accent); }
-.rr-drop-after { box-shadow: 4px 0 0 var(--accent); }
-.rr-pane[data-wide="true"].rr-drop-before { box-shadow: 0 -4px 0 var(--accent); }
-.rr-pane[data-wide="true"].rr-drop-after { box-shadow: 0 4px 0 var(--accent); }
+.rr-pane > h2 { margin: 0 -0.8rem; padding: 0.35rem 0.8rem; border-bottom: 1px solid var(--border); border-radius: 8px 8px 0 0;
+  background: var(--raised); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.rr-pane h3 { margin: 0.3rem 0 0; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.rr-area-menu > button, .rr-area-menu > select { width: 100%; text-align: left; }
+.rr-undo-row > button { flex: 1; }
+.rr-area-input textarea { min-height: 4.2rem; }
+.rr-area-input .rr-notes { max-height: 8.5rem; overflow-y: auto; }
+.rr-area-piece .rr-editor { flex: 1; min-height: 0; overflow-y: auto; }
+.rr-area-diagram .rr-canvas { flex: 1; display: flex; align-items: center; }
+/* tabs */
+.rr-tabs { display: flex; align-items: center; gap: 0.2rem; margin: 0 -0.8rem; padding: 0.3rem 0.8rem 0; border-bottom: 1px solid var(--border);
+  background: var(--raised); border-radius: 8px 8px 0 0; }
+.rr-tabs [role=tab] { border: 1px solid transparent; border-bottom: none; border-radius: 6px 6px 0 0; background: none; color: var(--muted);
+  padding: 0.3rem 0.8rem; margin-bottom: -1px; }
+.rr-tabs [role=tab][aria-selected=true] { background: var(--panel); border-color: var(--border); color: var(--fg); font-weight: 600; }
+.rr-tabs small { font-size: 0.75rem; }
+[role=tabpanel] { display: flex; flex-direction: column; gap: 0.45rem; padding-top: 0.3rem; }
+[role=tabpanel][hidden] { display: none; }
+/* section colours: a top-level piece, its strip in the diagram, its part of the regex and what it matched */
+.rr-sec-0 { --sec: #4e9cf5; } .rr-sec-1 { --sec: #e0823d; } .rr-sec-2 { --sec: #57ab5a; } .rr-sec-3 { --sec: #c678dd; }
+.rr-sec-4 { --sec: #d4b13f; } .rr-sec-5 { --sec: #3fb6b2; } .rr-sec-6 { --sec: #e06c9f; } .rr-sec-7 { --sec: #8f9cf0; }
+.rr-strip { fill: var(--sec); opacity: 0.8; }
+.rr-strip.rr-sec-on { opacity: 1; height: 6px; }
+span.rr-sec { background: color-mix(in srgb, var(--sec) 22%, transparent); border-bottom: 2px solid var(--sec); border-radius: 2px; }
+span.rr-sec.rr-sec-on { background: color-mix(in srgb, var(--sec) 45%, transparent); }
+.rr-regex span.rr-sec { background: none; border-bottom-width: 3px; padding-bottom: 1px; }
+.rr-regex span.rr-sec.rr-sec-on { background: color-mix(in srgb, var(--sec) 25%, transparent); }
+.rr-node.rr-sec-on rect, .rr-choice.rr-sec-on .rr-choice-frame { stroke-width: 3.5; filter: drop-shadow(0 0 5px var(--accent)); }
+.rr-outside { color: var(--muted); }
+/* regex syntax colours */
+.rr-regex-box { display: flex; gap: 0.4rem; align-items: flex-start; }
+.rr-regex { line-height: 1.9; }
+.rr-tok-lit { color: var(--fg); }
+.rr-tok-esc { color: #d29922; }
+.rr-tok-class { color: #3fb950; }
+.rr-tok-quant { color: #c678dd; font-weight: 600; }
+.rr-tok-group { color: #6cb6ff; font-weight: 600; }
+.rr-tok-alt { color: #e5534b; font-weight: 600; }
+.rr-tok-anchor { color: var(--muted); font-weight: 700; }
+.rr-tok-any { color: #db6d28; font-weight: 600; }
+@media (prefers-color-scheme: light) {
+  .rr-tok-esc { color: #9a6700; } .rr-tok-class { color: #1a7f37; } .rr-tok-quant { color: #8250df; }
+  .rr-tok-group { color: #0969da; } .rr-tok-any { color: #bc4c00; }
+}
 .rr-canvas { overflow-x: auto; min-height: 120px; }
 .rr-canvas svg { display: block; }
 .rr-notes .rr-note-key { color: var(--fg); font-weight: 600; }
