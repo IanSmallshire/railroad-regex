@@ -766,7 +766,7 @@
     // with capture groups: a table, the value and what each group captured from it
     els.examples.replaceChildren(captureTable("rr-examples-table", cols, ["Value"], list.map((v) => {
       const m = re.exec(v);
-      return h("tr", { class: m ? "" : "rr-bad" }, h("td", { class: "rr-cap-value", "data-testid": "rr-example" }, value(v)),
+      return h("tr", { class: m ? "" : "rr-bad" }, h("td", { class: "rr-cap-value", "data-testid": "rr-example", "data-value": v }, value(v)),
         ...cols.map((c) => captureCell(m, c)));
     })));
   }
@@ -788,7 +788,7 @@
     els.tryOut.replaceChildren(captureTable("rr-try-table", cols, ["", "Value"], lines.map((l) => {
       const m = re.exec(l);
       return h("tr", { class: m ? "rr-yes" : "rr-no", "data-testid": "rr-try-result" }, h("td", {}, tick(m)),
-        h("td", { class: "rr-cap-value" }, shown(l, m)), ...cols.map((c) => captureCell(m, c)));
+        h("td", { class: "rr-cap-value", "data-value": l }, shown(l, m)), ...cols.map((c) => captureCell(m, c)));
     })));
   }
 

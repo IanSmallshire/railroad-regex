@@ -1080,7 +1080,7 @@ def test_help_closes_with_escape_and_keys_do_not_reach_the_diagram(rr):
 def capture_rows(rr, testid):
     return rr.get_by_test_id(testid).locator("tbody tr").evaluate_all(
         "rows => rows.map((r) => Array.from(r.querySelectorAll('[data-testid=rr-example], .rr-cap-value, [data-testid=rr-capture]'))"
-        ".map((c) => c.textContent))")
+        ".map((c) => c.dataset.value ?? c.textContent))")   # the value itself ("" for an empty one, shown as "(empty)")
 
 
 def test_examples_with_capture_groups_are_a_table_of_what_each_group_captured(rr):
