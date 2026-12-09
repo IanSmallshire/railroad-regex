@@ -1,7 +1,7 @@
 :root {
   --bg: #1e1f22; --panel: #2b2d30; --raised: #393b40; --fg: #dfe1e5; --muted: #9da0a8; --border: #43454a;
   --track: #8c8f96; --ghost: #5a5d63; --accent: #3574f0;
-  --text: #3574f0; --chars: #3fb950; --any: #d29922; --choice: #a371f7; --group: #2aacb8; --danger: #e5534b;
+  --text: #3574f0; --chars: #3fb950; --any: #d29922; --choice: #a371f7; --group: #2aacb8; --danger: #e5534b; --look: #db6d28; --raw: #8b949e;
   --fill: 0.16;
   color-scheme: dark;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px;
@@ -53,7 +53,7 @@ main { padding: 0 1.2rem 2rem; }
 small { color: var(--muted); }
 .rr-error { color: var(--danger); }
 .rr-examples { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.35rem; }
-.rr-examples li { background: var(--bg); padding: 0.15rem 0.5rem; border-radius: 4px; }
+.rr-examples li { background: var(--bg); padding: 0.15rem 0.5rem; border-radius: 4px; max-width: 100%; overflow-wrap: anywhere; }
 .rr-examples li.rr-bad { outline: 1px solid var(--danger); }
 textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; }
 .rr-try { list-style: none; margin: 0; padding: 0; }
@@ -86,6 +86,14 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
 .rr-choice:focus { outline: none; }
 .rr-group .rr-choice-frame { fill: color-mix(in srgb, var(--group) 6%, transparent); stroke: var(--group); }
 .rr-group .rr-choice-tab { fill: var(--group); }
+.rr-named .rr-choice-frame { stroke-dasharray: none; stroke-opacity: 0.9; fill: color-mix(in srgb, var(--group) 10%, transparent); }
+.rr-look .rr-choice-frame { fill: color-mix(in srgb, var(--look) 7%, transparent); stroke: var(--look); stroke-dasharray: 6 4; }
+.rr-look .rr-choice-tab { fill: var(--look); }
+.rr-raw rect { stroke: var(--raw); fill: color-mix(in srgb, var(--raw) calc(var(--fill) * 100%), var(--panel)); }
+.rr-chars.rr-not rect { stroke-dasharray: 4 3; stroke: var(--danger); }
+.rr-kind-raw { border-color: var(--raw); }
+.rr-mono-input { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.rr-invalid { border-color: var(--danger) !important; }
 .rr-plus { cursor: pointer; }
 .rr-plus circle { fill: var(--panel); stroke: var(--ghost); stroke-width: 1.5; }
 .rr-plus path { stroke: var(--ghost); stroke-width: 1.8; }

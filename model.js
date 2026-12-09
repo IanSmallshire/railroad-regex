@@ -1,12 +1,16 @@
 /* Railroad regex builder: the model and everything computed from it (no DOM).
 
    A pattern is a sequence of pieces. Each piece:
-     { id, type: "text" | "choice" | "group" | "chars" | "any", min, max (null = no limit), ... }
+     { id, type: "text" | "choice" | "group" | "chars" | "any" | "raw", min, max (null = no limit), ... }
        text:   { text }                                  exact characters
        choice: { options: [sequence, ...] }              one of several sequences (an empty one = may be left out)
-       group:  { items: sequence }                       several pieces treated as one, e.g. to repeat them together
-       chars:  { lower, upper, digits, extra }           one character from these sets, e.g. [a-z0-9_-]
+       group:  { items: sequence, name?, look? }         several pieces treated as one, e.g. to repeat them together;
+                                                         name: a named capture (?<name>…); look: a check that matches
+                                                         no characters: "ahead" (?=…), "notAhead" (?!…),
+                                                         "behind" (?<=…), "notBehind" (?<!…)
+       chars:  { lower, upper, digits, extra, not? }     one character from these sets, e.g. [a-z0-9_-]; not: [^…]
        any:    {}                                        any single character
+       raw:    { re }                                    regex kept as written (\b, back references …)
    The whole pattern: { items: sequence, whole: bool (match the whole value), name: "" (optional capture name) } */
 (function (RR) {
   "use strict";
@@ -46,7 +50,9 @@
 
   // --- regex ---------------------------------------------------------------------------------
   const escText = (s) => s.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
-  const escClass = (s) => s.replace(/[\\\]^[-]/g, "\\$&");
+  const CTRL = { "\t": "\\t", "\n": "\\n", "\r": "\\r", "\f": "\\f", "\v": "\\v" };
+  const escClass = (s) => s.replace(/[\\\]^[-]/g, "\\$&").replace(/[\t\n\r\f\v]/g, (c) => CTRL[c]);
+  RR.LOOKS = { ahead: ["(?=", "followed by"], notAhead: ["(?!", "not followed by"], behind: ["(?<=", "just after"], notBehind: ["(?<!", "not just after"] };
 
   RR.quantifier = function (min, max) {
     if (min === 1 && max === 1) return "";
@@ -58,15 +64,42 @@
     return `{${min},${max}}`;
   };
 
+  const WHITE = " \t\n\r\f\v";
+
+  /** "abcdefxyz-" -> ["a-f", "x", "y", "z", "-"]: runs of 3 or more letters or digits in a row as a range. */
+  RR.spans = function (extra) {
+    const chars = Array.from(new Set(Array.from(extra || "")));
+    const out = [];
+    for (let k = 0; k < chars.length;) {
+      let j = k;
+      const alnum = /[A-Za-z0-9]/.test(chars[k]);
+      while (alnum && j + 1 < chars.length && chars[j + 1].charCodeAt(0) === chars[j].charCodeAt(0) + 1 && /[A-Za-z0-9]/.test(chars[j + 1])) j++;
+      if (j - k >= 2) { out.push({ from: chars[k], to: chars[j] }); k = j + 1; }
+      else { out.push({ ch: chars[k] }); k++; }
+    }
+    return out;
+  };
+
   function charClass(n) {
     const parts = [];
-    if (n.lower) parts.push("a-z");
-    if (n.upper) parts.push("A-Z");
-    if (n.digits) parts.push("0-9");
-    const extra = Array.from(new Set(Array.from(n.extra || ""))).join("");
-    if (!parts.length && extra.length === 1) return escText(extra); // a single character needs no class
-    if (!parts.length && !extra) return "(?!)"; // nothing allowed: matches nothing
-    return `[${parts.join("")}${escClass(extra)}]`;
+    let extra = Array.from(new Set(Array.from(n.extra || ""))).join("");
+    if (Array.from(WHITE).every((c) => extra.includes(c)) && (extra.length > WHITE.length || n.lower || n.upper || n.digits || n.not)) {
+      parts.push("\\s"); extra = Array.from(extra).filter((c) => !WHITE.includes(c)).join("");
+    }
+    if (n.lower && n.upper && n.digits && extra.includes("_")) { parts.push("\\w"); extra = extra.replace("_", ""); }
+    else {
+      if (n.lower) parts.push("a-z");
+      if (n.upper) parts.push("A-Z");
+      if (n.digits) parts.push("0-9");
+    }
+    const hat = n.not ? "^" : "";
+    if (!parts.length && extra === WHITE && !n.not) return "\\s";
+    if (!parts.length && extra.length === 1 && !n.not) return escText(extra).replace(/[\t\n\r\f\v]/g, (c) => CTRL[c]); // one character needs no class
+    if (!parts.length && !extra) return n.not ? "[^]" : "(?!)"; // anything / nothing
+    // a "-" last needs no escape: [\w.@-]
+    const dash = extra.includes("-") ? "-" : "";
+    const rest = RR.spans(extra.replace("-", "")).map((x) => (x.ch ? escClass(x.ch) : `${x.from}-${x.to}`)).join("");
+    return `[${hat}${parts.join("")}${rest}${dash}]`;
   }
 
   // One character, an escaped character, a class or a group: a quantifier can follow it directly.
@@ -80,7 +113,14 @@
     }
     if (n.type === "chars") return { re: charClass(n), atomic: true };
     if (n.type === "any") return { re: ".", atomic: true };
-    if (n.type === "group") { const re = RR.toRegexBody(n.items); return { re, atomic: ATOMIC.test(re) }; }
+    if (n.type === "raw") return { re: n.re || "", atomic: ATOMIC.test(n.re || "") };
+    if (n.type === "group") {
+      const re = RR.toRegexBody(n.items);
+      if (n.look && RR.LOOKS[n.look]) return { re: `${RR.LOOKS[n.look][0]}${re})`, atomic: true };
+      if (n.name) return { re: `(?<${n.name}>${re})`, atomic: true };
+      if (n.capture) return { re: `(${re})`, atomic: true };
+      return { re, atomic: ATOMIC.test(re) };
+    }
     const alts = n.options.map(RR.toRegexBody);
     const filled = alts.filter((a) => a !== "");
     if (!filled.length) return { re: "", atomic: true };
@@ -97,6 +137,7 @@
   RR.nodeRegex = function (n) {
     const c = core(n);
     if (c.re === "") return "";
+    if (n.type === "group" && n.look) return c.re; // a check is not repeated
     const { min, max } = RR.effectiveRepeat(n);
     const q = RR.quantifier(min, max);
     if (!q) return c.re;
@@ -122,7 +163,13 @@
     if (n.upper) names.push("uppercase letters");
     if (n.digits) names.push("digits");
     const extra = Array.from(new Set(Array.from(n.extra || "")));
-    if (extra.length) names.push(extra.length === 1 ? quote(extra[0]) : `any of ${quote(extra.join(""))}`);
+    const shown = (c) => ({ " ": "space", "\t": "tab", "\n": "new line", "\r": "return", "\f": "form feed", "\v": "vertical tab" })[c];
+    const named = extra.filter(shown), plain = extra.filter((c) => !shown(c));
+    if (named.length >= 4) names.push("white space"); else names.push(...named.map(shown));
+    const spans = RR.spans(plain.join(""));
+    names.push(...spans.filter((x) => !x.ch).map((x) => `${x.from} to ${x.to}`));
+    const single = spans.filter((x) => x.ch).map((x) => x.ch);
+    if (single.length) names.push(single.length === 1 ? quote(single[0]) : `any of ${quote(single.join(""))}`);
     return names;
   }
 
@@ -138,15 +185,23 @@
     const { min, max } = RR.effectiveRepeat(n);
     const count = RR.countPhrase(min, max);
     let what;
+    if (n.type === "group" && n.look) {
+      const inner = RR.describe(n.items);
+      return `(${RR.LOOKS[n.look][1]} ${n.items.length > 1 ? `(${inner})` : inner || "nothing"}, which is checked but not part of the match)`;
+    }
     if (n.type === "text") what = n.text ? quote(n.text) : "(nothing yet)";
+    else if (n.type === "raw") what = RR.rawMeaning(n.re);
     else if (n.type === "any") what = min === 1 && max === 1 ? "any character" : "characters of any kind";
     else if (n.type === "chars") {
       const names = setNames(n);
       const single = min === 1 && max === 1;
-      what = names.length ? (single ? "one of " : "") + names.join(" or ") : "(no characters chosen)";
+      what = n.not
+        ? `${single ? "any character" : "characters"} except ${names.length ? names.join(" or ") : "nothing"}`
+        : names.length ? (single ? "one of " : "") + names.join(" or ") : "(no characters chosen)";
     } else if (n.type === "group") {
       const inner = RR.describe(n.items);
-      what = !n.items.length ? "(an empty group)" : n.items.length === 1 ? inner : `(${inner})`;
+      what = !n.items.length ? "(an empty group)" : n.items.length === 1 && !n.name ? inner : `(${inner})`;
+      if (n.name) what += ` saved as "${n.name}"`;
     } else {
       const alts = n.options.map((o) => RR.describe(o)).filter((d) => d);
       what = alts.length ? `one of ${alts.join(" or ")}` : "(no options yet)";
@@ -164,6 +219,15 @@
     if (!pattern.items.length) return "Nothing yet: click + to add the first piece.";
     const body = RR.describe(pattern.items);
     return pattern.whole ? `The whole value is ${body}.` : `Finds ${body}, anywhere in the text.`;
+  };
+
+  /** Plain words for a piece kept as written. */
+  RR.rawMeaning = function (re) {
+    const known = { "\\b": "a word boundary (no character)", "\\B": "not a word boundary (no character)", "^": "the start of the text", "$": "the end of the text" };
+    if (known[re]) return known[re];
+    if (/^\\[1-9][0-9]*$/.test(re)) return `the same text as group ${re.slice(1)} matched`;
+    if (/^\\k<.+>$/.test(re)) return `the same text as "${re.slice(3, -1)}" matched`;
+    return `the regex ${re}`;
   };
 
   // --- random examples -------------------------------------------------------------------------
@@ -190,8 +254,11 @@
     for (let i = 0; i < times; i++) {
       if (n.type === "text") out += n.text || "";
       else if (n.type === "any") out += ANY_POOL[Math.floor(rand() * ANY_POOL.length)];
-      else if (n.type === "chars") { const p = pool(n); if (p) out += p[Math.floor(rand() * p.length)]; }
-      else if (n.type === "group") out += genItems(n.items, rand);
+      else if (n.type === "chars") {
+        const p = n.not ? Array.from(ANY_POOL).filter((c) => !pool(n).includes(c)).join("") : pool(n);
+        if (p) out += p[Math.floor(rand() * p.length)];
+      } else if (n.type === "raw") break;                      // no example for it
+      else if (n.type === "group") { if (n.look) break; out += genItems(n.items, rand); } // a check adds no characters
       else {
         const filled = n.options.filter((o) => RR.toRegexBody(o) !== "");
         if (filled.length) out += genItems(filled[Math.floor(rand() * filled.length)], rand);
@@ -391,6 +458,243 @@
     }
     const summary = delimiterNotes(delimiters);
     return { pattern: { whole: true, name: "", items }, notes: summary.map((d) => d.text).concat(notes), delimiters: summary };
+  };
+
+  // --- reading a regex ---------------------------------------------------------------------------
+  // RR.parse turns a regex back into pieces so it can be drawn. What has no piece of its own (\b, back references,
+  // inline flags …) is kept as a "raw" piece, written as it was, so the regex the diagram gives back still works.
+
+  const WORD = { lower: true, upper: true, digits: true, extra: "_" };
+  const SPACE = { lower: false, upper: false, digits: false, extra: " \t\n\r\f\v" };
+  const DIGIT = { lower: false, upper: false, digits: true, extra: "" };
+  const SHORTHAND = { w: [WORD, "letters, digits or _"], d: [DIGIT, "digits"], s: [SPACE, "white space"] };
+  const CONTROL = { t: "\t", n: "\n", r: "\r", f: "\f", v: "\v", 0: "\0" };
+  const RANGE_LIMIT = 100; // a range like a-f is spelt out; longer odd ranges are kept as written
+
+  /** {pattern, notes, error}: the pieces of a regex, or an error saying why it cannot be read. */
+  RR.parse = function (input) {
+    const notes = [];
+    let src = String(input || "").trim();
+    const slashed = /^\/([\s\S]*)\/([a-z]*)$/.exec(src); // /…/gi as written in code
+    if (slashed) {
+      src = slashed[1];
+      if (slashed[2]) notes.push(`Flags "${slashed[2]}" are not shown in the diagram${slashed[2].includes("i") ? " (i: upper and lower case match each other)" : ""}.`);
+    }
+    if (!src) return { pattern: null, notes, error: "Paste a regex to draw it." };
+    try { new RegExp(src); } catch (e) { return { pattern: null, notes, error: `Not a valid regex: ${e.message.replace(/^Invalid regular expression: /, "")}` }; }
+    let i = 0;
+    const backrefs = /\\[1-9]/.test(src.replace(/\\\\/g, "")); // a numbered group is then kept as a capture
+    const seen = new Set();
+    const note = (key, text) => { if (!seen.has(key)) { seen.add(key); notes.push(text); } };
+    const peek = (k = 0) => src[i + k];
+    const eat = (t) => (src.startsWith(t, i) ? ((i += t.length), true) : false);
+
+    function alternatives() {
+      const options = [sequence()];
+      while (eat("|")) options.push(sequence());
+      return options;
+    }
+
+    function sequence() {
+      const items = [];
+      while (i < src.length && peek() !== "|" && peek() !== ")") {
+        const start = i;
+        let atom = atomAt();
+        const q = quantifier();
+        if (q) {
+          if (atom.length !== 1) atom = [RR.make("group", { items: atom })];
+          const n = atom[0];
+          if (n.type === "group" && n.look) note("look-q", "A repeated check (?=…) is the same as checking once.");
+          else if (n.min !== 1 || n.max !== 1) atom = [RR.make("group", { items: atom, min: q.min, max: q.max })];
+          else Object.assign(n, { min: q.min, max: q.max });
+          if (q.lazy) note("lazy", `"${src.slice(start, i)}": the ? that makes a repeat lazy (as few as possible) changes what a search picks, not which values match; it is not shown.`);
+        }
+        items.push(...atom);
+      }
+      return merge(items);
+    }
+
+    /** Neighbouring single characters become one text piece: l o c -> "loc". */
+    function merge(items) {
+      const out = [];
+      for (const n of items) {
+        const last = out[out.length - 1];
+        const plain = (x) => x && x.type === "text" && x.min === 1 && x.max === 1;
+        if (plain(n) && plain(last)) last.text += n.text; else out.push(n);
+      }
+      return out;
+    }
+
+    function quantifier() {
+      let q = null;
+      const c = peek();
+      if (c === "?") q = { min: 0, max: 1, len: 1 };
+      else if (c === "*") q = { min: 0, max: null, len: 1 };
+      else if (c === "+") q = { min: 1, max: null, len: 1 };
+      else if (c === "{") {
+        const m = /^\{(\d+)(?:(,)(\d*))?\}/.exec(src.slice(i));
+        if (m) q = { min: +m[1], max: m[2] ? (m[3] ? +m[3] : null) : +m[1], len: m[0].length };
+      }
+      if (!q) return null;
+      i += q.len;
+      q.lazy = eat("?");
+      return q;
+    }
+
+    /** A list of pieces (usually one) for the next atom. */
+    function atomAt() {
+      const c = src[i++];
+      if (c === "(") return groupAt();
+      if (c === "[") return [classAt()];
+      if (c === ".") return [RR.make("any")];
+      if (c === "^" || c === "$") {
+        note("anchor", `${c} (the ${c === "^" ? "start" : "end"} of the text) in the middle of the regex is kept as written.`);
+        return [RR.make("raw", { re: c })];
+      }
+      if (c === "\\") return [escapeAt(false)];
+      return [RR.make("text", { text: c })];
+    }
+
+    function groupAt() {
+      let look = "", name = "", plain = false;
+      const begin = i - 1;
+      if (eat("?:")) plain = true;
+      else if (eat("?=")) look = "ahead";
+      else if (eat("?!")) look = "notAhead";
+      else if (eat("?<=")) look = "behind";
+      else if (eat("?<!")) look = "notBehind";
+      else if (peek() === "?" && /^\?P?<([A-Za-z_][A-Za-z0-9_]*)>/.test(src.slice(i))) {
+        const m = /^\?P?<([A-Za-z_][A-Za-z0-9_]*)>/.exec(src.slice(i));
+        name = m[1]; i += m[0].length;
+      } else if (peek() === "?") { // (?i) and other things this page does not know: keep the group as written
+        let depth = 1, j = i;
+        for (; j < src.length && depth; j++) {
+          if (src[j] === "\\") { j++; continue; }
+          if (src[j] === "(") depth++;
+          if (src[j] === ")") depth--;
+        }
+        i = j;
+        note(`raw${src.slice(begin, j)}`, `${src.slice(begin, j)} is kept as written.`);
+        return [RR.make("raw", { re: src.slice(begin, j) })];
+      }
+      const options = alternatives();
+      eat(")");
+      let items = options.length > 1 ? [RR.make("choice", { options: tidyOptions(options) })] : options[0];
+      if (look) {
+        note(`look${look}`, `${RR.LOOKS[look][0]}…): a check that the text is ${RR.LOOKS[look][1]} something; it matches no characters itself.`);
+        return [RR.make("group", { look, items })];
+      }
+      if (name) {
+        note(`name${name}`, `(?<${name}>…) saves what it matches under the name "${name}".`);
+        return [RR.make("group", { name, items })];
+      }
+      if (!plain && backrefs) {
+        note("captured", "( … ) is kept as a numbered capture, because a \\1 … refers back to it.");
+        return [RR.make("group", { capture: true, items })];
+      }
+      if (!plain) note("numbered", "A numbered capture group ( … ) is drawn as a plain group: it matches the same.");
+      return items; // the group only kept them together: a quantifier after it groups them again
+    }
+
+    /** An option that is empty means the choice can be left out: keep one empty option, last. */
+    function tidyOptions(options) {
+      const filled = options.filter((o) => o.length);
+      return filled.length < options.length ? filled.concat([[]]) : filled;
+    }
+
+    function escapeAt(inClass) {
+      const c = src[i++];
+      if (SHORTHAND[c]) {
+        note(`sh${c}`, `\\${c} means ${SHORTHAND[c][1]}.`);
+        return RR.make("chars", Object.assign({}, SHORTHAND[c][0]));
+      }
+      if (SHORTHAND[c.toLowerCase()]) {
+        note(`sh${c}`, `\\${c} means anything except ${SHORTHAND[c.toLowerCase()][1]}.`);
+        return RR.make("chars", Object.assign({}, SHORTHAND[c.toLowerCase()][0], { not: true }));
+      }
+      if (CONTROL[c] !== undefined && !(c === "0" && /[0-9]/.test(peek() || ""))) return RR.make("text", { text: CONTROL[c] });
+      if (c === "x" && /^[0-9A-Fa-f]{2}/.test(src.slice(i))) { i += 2; return RR.make("text", { text: String.fromCharCode(parseInt(src.slice(i - 2, i), 16)) }); }
+      if (c === "u" && /^[0-9A-Fa-f]{4}/.test(src.slice(i))) { i += 4; return RR.make("text", { text: String.fromCharCode(parseInt(src.slice(i - 4, i), 16)) }); }
+      if (!inClass && (c === "b" || c === "B")) {
+        note(`b${c}`, c === "b" ? "\\b (a word boundary: between a letter, digit or _ and anything else) is kept as written." : "\\B (not a word boundary) is kept as written.");
+        return RR.make("raw", { re: `\\${c}` });
+      }
+      if (!inClass && /[1-9]/.test(c)) {
+        let ref = c;
+        while (/[0-9]/.test(peek() || "")) ref += src[i++];
+        note(`ref${ref}`, `\\${ref} (the same text as capture group ${ref} matched) is kept as written.`);
+        return RR.make("raw", { re: `\\${ref}` });
+      }
+      if (!inClass && c === "k" && /^<[A-Za-z_][A-Za-z0-9_]*>/.test(src.slice(i))) {
+        const m = /^<[A-Za-z_][A-Za-z0-9_]*>/.exec(src.slice(i));
+        i += m[0].length;
+        note(`k${m[0]}`, `\\k${m[0]} (the same text as the named group matched) is kept as written.`);
+        return RR.make("raw", { re: `\\k${m[0]}` });
+      }
+      if (inClass && c === "b") return RR.make("text", { text: "\b" });
+      return RR.make("text", { text: c }); // \. \- \\ …: the character itself
+    }
+
+    function classAt() {
+      const begin = i - 1;
+      const set = { lower: false, upper: false, digits: false, extra: "", not: eat("^") };
+      const add = (n) => {
+        if (n.type === "chars") {
+          if (n.not) return false;
+          set.lower = set.lower || n.lower; set.upper = set.upper || n.upper; set.digits = set.digits || n.digits;
+          set.extra += n.extra;
+        } else set.extra += n.text;
+        return true;
+      };
+      let ok = true;
+      while (i < src.length && peek() !== "]") {
+        const a = peek() === "\\" ? (i++, escapeAt(true)) : RR.make("text", { text: src[i++] });
+        if (peek() === "-" && src[i + 1] !== "]" && src[i + 1] !== undefined && a.type === "text") {
+          i++;
+          const b = peek() === "\\" ? (i++, escapeAt(true)) : RR.make("text", { text: src[i++] });
+          if (b.type !== "text") { ok = false; continue; }
+          const from = a.text.charCodeAt(0), to = b.text.charCodeAt(0);
+          if (a.text === "a" && b.text === "z") set.lower = true;
+          else if (a.text === "A" && b.text === "Z") set.upper = true;
+          else if (a.text === "0" && b.text === "9") set.digits = true;
+          else if (to - from < RANGE_LIMIT) for (let k = from; k <= to; k++) set.extra += String.fromCharCode(k);
+          else ok = false;
+        } else if (!add(a)) ok = false;
+      }
+      eat("]");
+      const written = src.slice(begin, i);
+      if (!ok) {
+        note(`raw${written}`, `${written} is kept as written.`);
+        return RR.make("raw", { re: written });
+      }
+      // spelt-out letters or digits that make a whole range are the range: [abcdefghijklmnopqrstuvwxyz]
+      for (const [key, all] of [["lower", "abcdefghijklmnopqrstuvwxyz"], ["upper", "ABCDEFGHIJKLMNOPQRSTUVWXYZ"], ["digits", "0123456789"]]) {
+        if (Array.from(all).every((ch) => set.extra.includes(ch))) { set[key] = true; }
+        if (set[key]) set.extra = Array.from(set.extra).filter((ch) => !all.includes(ch)).join("");
+      }
+      set.extra = Array.from(new Set(Array.from(set.extra))).join("");
+      if (set.not) note("not", `[^…] means any character except those listed.`);
+      return RR.make("chars", set);
+    }
+
+    let items = alternatives();
+    const options = items;
+    items = options.length > 1 ? [RR.make("choice", { options: tidyOptions(options) })] : options[0];
+    let whole = false;
+    // ^…$ around everything: the whole value
+    const isRaw = (n, re) => n && n.type === "raw" && n.re === re;
+    if (isRaw(items[0], "^") && isRaw(items[items.length - 1], "$") && items.length >= 2) {
+      items = items.slice(1, -1);
+      whole = true;
+      seen.delete("anchor"); const k = notes.findIndex((t) => t.startsWith("^ (the start") || t.startsWith("$ (the end"));
+      if (k >= 0) notes.splice(k, 1);
+      notes.unshift("^ … $: the whole value must match, not just part of it.");
+    }
+    let name = "";
+    if (items.length === 1 && items[0].type === "group" && items[0].name && items[0].min === 1 && items[0].max === 1) {
+      name = items[0].name; items = items[0].items;
+    }
+    return { pattern: { whole, name, items }, notes, error: null };
   };
 
   // --- starting points -------------------------------------------------------------------------

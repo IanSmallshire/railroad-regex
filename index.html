@@ -54,6 +54,16 @@
       <ul id="rr-examples" class="rr-examples"></ul>
     </section>
 
+    <section class="rr-pane" data-pane="explain">
+      <h2>Explain a regex</h2>
+      <small>Paste a regex to see it as a diagram (and in words). You can then change it here.</small>
+      <textarea id="rr-explainInput" rows="2" spellcheck="false" class="rr-mono-input" placeholder="^loc-(?:abc|def)-[a-z]{4}$" data-testid="rr-explain"></textarea>
+      <div class="rr-row"><button type="button" id="rr-explainGo" data-testid="rr-explain-go">Draw this regex</button>
+        <small>replaces the diagram (Undo brings it back)</small></div>
+      <p id="rr-explainError" class="rr-error" data-testid="rr-explain-error" hidden></p>
+      <p id="rr-explainSame" class="rr-hint" data-testid="rr-explain-same"></p>
+      <ul id="rr-explainNotes" class="rr-notes" data-testid="rr-explain-notes"></ul>
+    </section>
     <section class="rr-pane" data-pane="learn">
       <h2>From examples</h2>
       <small>Paste or drop some real values (one per line, or a text file). They are compared to draw a first diagram, which you can then adjust.</small>

@@ -47,7 +47,7 @@ def test_quantifiers(rr, lo, hi, q):
     ({"type": "text", "text": "a.b(c)", "min": 1, "max": 1}, r"a\.b\(c\)"),
     ({"type": "text", "text": "ab", "min": 0, "max": 1}, "(?:ab)?"),
     ({"type": "text", "text": "a", "min": 2, "max": 2}, "a{2}"),
-    ({"type": "chars", "lower": True, "upper": False, "digits": True, "extra": "-_]", "min": 1, "max": None}, r"[a-z0-9\-_\]]+"),
+    ({"type": "chars", "lower": True, "upper": False, "digits": True, "extra": "-_]", "min": 1, "max": None}, r"[a-z0-9_\]-]+"),   # a "-" last needs no escape
     ({"type": "chars", "lower": False, "upper": False, "digits": False, "extra": ".", "min": 1, "max": 1}, r"\."),
     ({"type": "any", "min": 1, "max": 3}, ".{1,3}"),
     ({"type": "choice", "min": 1, "max": 1, "options": [[{"type": "text", "text": "x", "min": 1, "max": 1}], []]}, "x?"),
@@ -381,3 +381,79 @@ def test_removing_a_branch_with_the_selected_piece_clears_the_pane(rr):
     rr.get_by_test_id("rr-remove-branch").nth(1).click()
     expect(rr.get_by_test_id("rr-editor-empty")).to_be_visible()
     assert regex(rr) == "^loc-abc-[a-z]{4}$"
+
+
+# --- explain a regex ---------------------------------------------------------------------------------
+
+TENANT = r"(?<![\w.@-])(?<tenant_name>[a-z0-9][a-z0-9-]{0,62})\.onmicrosoft\.com"
+
+
+@pytest.mark.parametrize("source", [
+    TENANT,
+    r"^loc-(?:abc|def)-[a-z]{4}$",
+    r"^(?<sa>st[a-z0-9]{3,22})$",
+    r"\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b",
+    r"[^\s/]+",
+    r"(x)\1",
+    r"(?=.*[0-9])[A-Z][a-z]+",
+    r"a(?:bc)*d?",
+    r"[\w.-]+@[\w-]+\.com",
+])
+def test_a_regex_draws_and_gives_itself_back(rr, source):
+    result = call(rr, "RR.parse(args[0])", source)
+    assert result["error"] is None
+    assert call(rr, "RR.toRegex(args[0])", result["pattern"]) == source
+
+
+@pytest.mark.parametrize("source, back", [
+    (r"a(b|)c", "ab?c"),                    # a group with an empty option: optional
+    (r"[a-z0-9-_]", "[a-z0-9_-]"),
+    (r"/abc/i", "abc"),
+    (r"\d{2}", "[0-9]{2}"),
+])
+def test_a_regex_is_drawn_as_an_equivalent(rr, source, back):
+    assert call(rr, "RR.toRegex(RR.parse(args[0]).pattern)", source) == back
+
+
+def test_the_tenant_regex_pieces(rr):
+    p = call(rr, "RR.parse(args[0]).pattern", TENANT)
+    look, named, text = p["items"]
+    assert (look["type"], look["look"]) == ("group", "notBehind")
+    assert look["items"][0]["extra"] == "_.@-" and look["items"][0]["lower"] and look["items"][0]["digits"]
+    assert (named["name"], len(named["items"])) == ("tenant_name", 2)
+    assert (named["items"][1]["min"], named["items"][1]["max"]) == (0, 62)
+    assert text == {**text, "type": "text", "text": ".onmicrosoft.com"}
+    assert p["whole"] is False
+    assert "not just after" in call(rr, "RR.sentence(args[0])", p)
+
+
+def test_an_invalid_regex_says_why(rr):
+    rr.get_by_test_id("rr-explain").fill("(a+")
+    rr.get_by_test_id("rr-explain-go").click()
+    expect(rr.get_by_test_id("rr-explain-error")).to_contain_text("Unterminated group")
+    assert regex(rr) == "^loc-(?:abc|def)-[a-z]{4}$"         # the diagram is left alone
+
+
+def test_explain_draws_the_regex_and_undo_brings_the_old_one_back(rr):
+    rr.get_by_test_id("rr-explain").fill(TENANT)
+    rr.get_by_test_id("rr-explain").press("Enter")
+    assert regex(rr) == TENANT
+    expect(rr.get_by_test_id("rr-explain-same")).to_have_text("The diagram gives back the same regex.")
+    expect(rr.get_by_test_id("rr-group-tab")).to_have_text(["not just after ▾", "saved as tenant_name ▾"])
+    expect(rr.get_by_test_id("rr-explain-notes")).to_contain_text('saves what it matches under the name "tenant_name"')
+    # the examples it draws really match
+    for v in rr.get_by_test_id("rr-example").all_inner_texts():
+        assert re.search(r"(?<![\w.@-])(?P<t>[a-z0-9][a-z0-9-]{0,62})\.onmicrosoft\.com", v)
+    rr.locator("#rr-undo").click()                              # (Ctrl+Z here would undo the typing in the box)
+    assert regex(rr) == "^loc-(?:abc|def)-[a-z]{4}$"
+
+
+def test_a_group_can_be_named_and_turned_into_a_check(rr):
+    rr.get_by_test_id("rr-explain").fill(TENANT)
+    rr.get_by_test_id("rr-explain-go").click()
+    rr.get_by_test_id("rr-group-tab").nth(1).click()
+    rr.get_by_test_id("rr-group-name").fill("tenant")
+    assert "(?<tenant>" in regex(rr)
+    rr.get_by_test_id("rr-group-tab").first.click()
+    rr.get_by_test_id("rr-look").select_option("behind")
+    assert regex(rr).startswith(r"(?<=[\w.@-])")

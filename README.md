@@ -16,6 +16,14 @@ Ideas tried out on their own pages before anything goes into the app. Nothing he
 - Below the diagram: the pattern in words, the regex (whole value or anywhere; an optional capture name, which in
   AzureAnon would be the category), random examples it matches, and a box to try your own values.
 - Undo / redo (Ctrl+Z / Ctrl+Y), Delete removes the selected piece, and the pattern is kept in local storage.
+- **Explain a regex**: paste a regex (plain, or `/…/flags` as written in code) and **Draw this regex** (or Enter).
+  It is drawn as a diagram you can then change, with notes on what each unusual part means. Named groups
+  `(?<name>…)` become a group "saved as name" (its name can be changed or cleared in the Selected piece pane);
+  look-arounds `(?=…)` `(?!…)` `(?<=…)` `(?<!…)` become a dashed orange "check" group that matches no characters;
+  `[^…]`, `\w`, `\d`, `\s` and ranges like `a-f` become Characters. What has no piece of its own (`\b`, `\1`,
+  inline flags …) is kept as a grey Regex piece, written as it was. The pane says whether the diagram gives back
+  the same regex, or how it writes it (`\d` as `[0-9]`, for example). An invalid regex is reported and the diagram
+  left alone.
 - **From examples**: paste or drop real values (one per line, or a text file) and **Build diagram from these**. Each
   value is cut into runs of letters, runs of digits and the delimiters between them. Values with the same runs line up
   run by run whatever their delimiters, so a delimiter some values leave out becomes **optional** (not a second copy of

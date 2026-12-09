@@ -108,22 +108,30 @@
   function boxLabel(n) {
     if (n.type === "text") return n.text ? n.text.replace(/ /g, "␣") : "empty";
     if (n.type === "any") return "any character";
+    if (n.type === "raw") return ({ "\\b": "word edge \\b", "\\B": "not word edge \\B", "^": "start ^", "$": "end $" })[n.re] || n.re || "empty";
     const parts = [];
+    let extra = Array.from(new Set(Array.from(n.extra || ""))).join("");
+    const WHITE = " \t\n\r\f\v";
+    if (Array.from(WHITE).every((c) => extra.includes(c))) { parts.push("space"); extra = Array.from(extra).filter((c) => !WHITE.includes(c)).join(""); }
     if (n.lower) parts.push("a–z");
     if (n.upper) parts.push("A–Z");
     if (n.digits) parts.push("0–9");
-    if (n.extra) parts.push(Array.from(new Set(Array.from(n.extra))).join("").replace(/ /g, "␣"));
-    return parts.length ? parts.join(" ") : "nothing";
+    const shown = RR.spans(extra).map((x) => (x.ch ? ({ " ": "␣", "\t": "⇥", "\n": "↵", "\r": "␍" })[x.ch] || x.ch : `${x.from}–${x.to}`));
+    const ranges = shown.filter((x) => x.length > 1 && x.includes("–")), single = shown.filter((x) => !(x.length > 1 && x.includes("–")));
+    parts.push(...ranges);
+    if (single.length) parts.push(single.join(""));
+    const label = parts.length ? parts.join(" ") : n.not ? "anything" : "nothing";
+    return n.not ? `not ${label}` : label;
   }
 
   function layoutBox(n) {
     const label = boxLabel(n);
-    const mono = n.type === "text" || (n.type === "chars" && !n.lower && !n.upper && !n.digits);
+    const mono = n.type === "text" || n.type === "raw" || (n.type === "chars" && !n.lower && !n.upper && !n.digits && !n.not);
     const w = Math.max(40, textWidth(label, mono ? MONO : "13px system-ui, sans-serif") + PAD * 2);
     return {
       w, up: BOX_H / 2, down: BOX_H / 2,
       render(L, x, y) {
-        const cls = `rr-node rr-${n.type}${isSelected(n.id) ? " rr-selected" : ""}${n.type === "text" && !n.text ? " rr-empty" : ""}`;
+        const cls = `rr-node rr-${n.type}${n.not ? " rr-not" : ""}${isSelected(n.id) ? " rr-selected" : ""}${n.type === "text" && !n.text ? " rr-empty" : ""}`;
         const g = s("g", { class: cls, "data-id": n.id, "data-testid": "rr-node", "data-type": n.type, role: "button", tabindex: "0",
           onclick: (e) => { e.stopPropagation(); select(n.id, e.shiftKey); },
           onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); select(n.id); } } },
@@ -226,30 +234,36 @@
   /** A group: its pieces on one track inside a frame, so the frame can be made optional or repeated as one. */
   function layoutGroup(n) {
     const seq = layoutSeq(n.items);
-    const w = seq.w + ARC * 2, up = seq.up + 18, down = seq.down + 6;
+    const tabW = textWidth(n.look ? `${RR.LOOKS[n.look][1]} ▾` : n.name ? `saved as ${n.name} ▾` : "group (captured) ▾", "600 11px system-ui, sans-serif") + 16;
+    const w = Math.max(seq.w + ARC * 2, n.look || n.name || n.capture ? tabW : 0), up = seq.up + 18, down = seq.down + 6;
     return {
       w, up, down,
       render(L, x, y) {
-        const frame = s("g", { class: `rr-choice rr-group${isSelected(n.id) ? " rr-selected" : ""}`, "data-id": n.id, "data-testid": "rr-group",
+        const kind = n.look ? " rr-look" : n.name ? " rr-named" : "";
+        const tab = n.look ? `${RR.LOOKS[n.look][1]} ▾` : n.name ? `saved as ${n.name} ▾` : n.capture ? "group (captured) ▾" : "group ▾";
+        const frame = s("g", { class: `rr-choice rr-group${kind}${isSelected(n.id) ? " rr-selected" : ""}`, "data-id": n.id, "data-testid": "rr-group",
           role: "button", tabindex: "0",
           onclick: (e) => { e.stopPropagation(); select(n.id, e.shiftKey); },
           onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); select(n.id); } } },
         s("rect", { x: x + 2, y: y - up + 2, width: w - 4, height: up + down - 2, rx: 8, class: "rr-choice-frame" }),
-        s("text", { x: x + 8, y: y - up + 13, class: "rr-choice-tab" }, "group ▾"));
+        s("title", {}, RR.describeNode(n)),
+        s("text", { x: x + 8, y: y - up + 13, class: "rr-choice-tab", "data-testid": "rr-group-tab" }, tab));
         L.frames.append(frame);
-        line(L, x, y, x + ARC);
-        seq.render(L, x + ARC, y);
-        line(L, x + ARC + seq.w, y, x + w);
+        const sx = x + (w - seq.w) / 2;
+        line(L, x, y, sx);
+        seq.render(L, sx, y);
+        line(L, sx + seq.w, y, x + w);
       },
     };
   }
 
   function layoutNode(n) {
     const inner = n.type === "choice" ? layoutChoice(n) : n.type === "group" ? layoutGroup(n) : layoutBox(n);
-    const optional = n.min === 0;
-    const loops = n.max === null || n.max > 1;
+    const check = n.type === "group" && n.look; // a check is never repeated
+    const optional = n.min === 0 && !check;
+    const loops = (n.max === null || n.max > 1) && !check;
     const side = optional || loops ? ARC * 2 : 0;
-    const label = n.min === 1 && n.max === 1 ? "" : repeatLabel(n.min, n.max);
+    const label = (n.min === 1 && n.max === 1) || check ? "" : repeatLabel(n.min, n.max);
     const w = inner.w + side * 2;
     const up = inner.up + (optional ? BYPASS : 0);
     const down = inner.down + (loops ? LOOP + 14 : optional ? 0 : 0);
@@ -527,10 +541,29 @@
         box("lower", "lowercase letters a–z"), box("upper", "UPPERCASE letters A–Z"), box("digits", "digits 0–9"),
         h("label", { class: "rr-check" }, "also these: ", h("input", { type: "text", value: n.extra, class: "rr-extra", spellcheck: false,
           "data-testid": "rr-extra", placeholder: "e.g. -_.", oninput: (e) => change(() => { n.extra = e.target.value; }, `extra-${n.id}`) })),
-        h("small", {}, "Each position is one of these characters.")));
+        h("label", { class: "rr-check" }, h("input", { type: "checkbox", checked: !!n.not, "data-testid": "rr-not",
+          onchange: (e) => change(() => { n.not = e.target.checked; }) }), "anything except these"),
+        h("small", {}, n.not ? "Each position is any character that is not one of these." : "Each position is one of these characters.")));
+    } else if (n.type === "raw") {
+      body.push(h("div", { class: "rr-field" }, h("label", { for: "rr-raw" }, "Regex, kept as written"),
+        h("input", { id: "rr-raw", type: "text", value: n.re, spellcheck: false, autocomplete: "off", class: "rr-mono-input", "data-testid": "rr-raw",
+          oninput: (e) => change(() => { n.re = e.target.value; }, `raw-${n.id}`) }),
+        h("small", {}, `${RR.rawMeaning(n.re)}. This page has no piece for it, so it is used as it is.`)));
     } else if (n.type === "any") {
       body.push(h("p", { class: "rr-hint" }, "Any single character: letters, digits, symbols or spaces."));
     } else if (n.type === "group") {
+      const looks = [["", "a group (matches its pieces)"], ...Object.entries(RR.LOOKS).map(([k, v]) => [k, `a check: ${v[1]} … (matches no characters)`])];
+      body.push(h("div", { class: "rr-field" }, h("label", {}, "This is"),
+        h("select", { "data-testid": "rr-look", onchange: (e) => { change(() => { n.look = e.target.value || undefined; if (n.look) { n.min = 1; n.max = 1; delete n.name; } }); openEditor(); } },
+          looks.map(([v, l]) => h("option", { value: v, selected: (n.look || "") === v }, l)))));
+      if (!n.look) body.push(h("div", { class: "rr-field" }, h("label", { for: "rr-group-name" }, "Save as (capture name)"),
+        h("input", { id: "rr-group-name", type: "text", value: n.name || "", spellcheck: false, autocomplete: "off", placeholder: "e.g. tenant_name",
+          "data-testid": "rr-group-name", oninput: (e) => {
+            const v = e.target.value.trim();
+            e.target.classList.toggle("rr-invalid", !RR.validName(v));
+            if (RR.validName(v)) change(() => { if (v) n.name = v; else delete n.name; }, `gname-${n.id}`);
+          } }),
+        h("small", {}, "Optional. Letters, digits and _; in AzureAnon this is the category the match is added to.")));
       body.push(h("p", { class: "rr-hint" }, n.items.length
         ? `${n.items.length} piece${n.items.length === 1 ? "" : "s"} matched one after another, as one unit: make the group optional or repeat it below. Use its + points in the diagram to add more.`
         : "An empty group: use its + in the diagram to add pieces to it."));
@@ -546,10 +579,10 @@
             onclick: () => { change(() => n.options.push([])); openEditor(false); } }, "+ Add “nothing”")),
         h("small", {}, "Edit an option in the diagram: click its pieces, or its + to add more.")));
     }
-    body.push(repeatEditor(n));
+    if (!(n.type === "group" && n.look)) body.push(repeatEditor(n));
     const frag = RR.nodeRegex(n);
     body.push(h("div", { class: "rr-field" }, h("label", {}, "As regex"), h("code", { class: "rr-frag", "data-testid": "rr-fragment" }, frag || "(matches nothing yet)")));
-    const titles = { text: "Text", chars: "Characters", any: "Any character", choice: "One of", group: "Group" };
+    const titles = { text: "Text", chars: "Characters", any: "Any character", choice: "One of", group: n.look ? "Check" : n.name ? "Named group" : "Group", raw: "Regex" };
     els.editor.replaceChildren(
       h("div", { class: "rr-editor-head" }, h("strong", { class: `rr-kind rr-kind-${n.type}` }, titles[n.type]),
         h("span", { class: "rr-desc" }, RR.describeNode(n)),
@@ -599,6 +632,20 @@
     el.style.top = `${top + window.scrollY}px`;
   }
 
+  /** Draw a pasted regex. */
+  function explain() {
+    const { pattern: built, notes, error } = RR.parse(els.explainInput.value);
+    els.explainError.textContent = error || "";
+    els.explainError.hidden = !error;
+    if (!built) { els.explainNotes.replaceChildren(...notes.map((n) => h("li", {}, n))); return; }
+    change(() => { pattern = built; });
+    select(null);
+    els.explainNotes.replaceChildren(...notes.map((n) => h("li", {}, n)));
+    const back = RR.toRegex(built);
+    const src = els.explainInput.value.trim().replace(/^\/([\s\S]*)\/[a-z]*$/, "$1");
+    els.explainSame.textContent = back === src ? "The diagram gives back the same regex." : `The diagram writes it as ${back}`;
+  }
+
   function learn() {
     const values = els.learnInput.value.split(/\r?\n/);
     const { pattern: built, notes, delimiters } = RR.infer(values);
@@ -615,13 +662,15 @@
   // --- wiring ------------------------------------------------------------------------------------
   function init() {
     for (const id of ["diagram", "editor", "regex", "sentence", "whole", "name", "nameError", "examples", "tryInput", "tryOut", "undo", "redo",
-      "preset", "copy", "more", "learnInput", "learnGo", "learnNotes", "resetLayout"])
+      "preset", "copy", "more", "learnInput", "learnGo", "learnNotes", "resetLayout", "explainInput", "explainGo", "explainNotes", "explainError", "explainSame"])
       els[id] = document.getElementById(`rr-${id}`);
     const dock = RR.dock(document.getElementById("rr-dock"));
     els.resetLayout.addEventListener("click", () => dock.reset());
     window.addEventListener("rr-layout", () => render()); // the diagram's width may have changed
     // From examples: paste, type or drop values (or a text file) and build a first diagram
     els.learnGo.addEventListener("click", learn);
+    els.explainGo.addEventListener("click", explain);
+    els.explainInput.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); explain(); } });
     els.learnInput.addEventListener("dragover", (e) => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); });
     els.learnInput.addEventListener("drop", async (e) => {
       const files = Array.from(e.dataTransfer.files || []);
