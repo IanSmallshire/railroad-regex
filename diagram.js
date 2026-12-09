@@ -552,25 +552,54 @@
   }
 
   // --- the insert menu -------------------------------------------------------------------------
+  // single pieces first, then the ones that hold other pieces (below a line)
   const KINDS = [
     ["text", "Text", "exact letters, e.g. loc or -"],
-    ["choice", "One of…", "choose between options, e.g. abc or def"],
     ["chars", "Characters", "letters or digits from a set, e.g. 4 lowercase letters"],
     ["any", "Any character", "anything at all, e.g. 1–3 of any character"],
+    null,
+    ["choice", "One of…", "choose between options, e.g. abc or def"],
     ["group", "Group", "pieces that repeat or can be left out together, e.g. -01 -02"],
   ];
+
+  /** A small drawing of a kind of piece, in the diagram's own style, for the insert menu. */
+  function sample(type) {
+    const W = 92, H = type === "choice" ? 50 : type === "group" ? 40 : 30, y = type === "choice" ? 17 : type === "group" ? 25 : 15;
+    const track = (x1, x2, yy) => s("path", { class: "rr-track", d: `M${x1} ${yy}H${x2}` });
+    const box = (cls, x, yy, w, label, round, mono) => s("g", { class: `rr-node ${cls}` },
+      s("rect", { x, y: yy - 10, width: w, height: 20, rx: round ? 10 : 4 }),
+      s("text", { x: x + w / 2, y: yy + 4, class: mono ? "rr-mono" : "", style: "font-size:11px" }, label));
+    const kids = [];
+    if (type === "text") kids.push(track(0, W, y), box("rr-text", 24, y, 44, "loc", true, true));
+    if (type === "chars") kids.push(track(0, W, y), box("rr-chars", 20, y, 52, "a–z 0–9"));
+    if (type === "any") kids.push(track(0, W, y), box("rr-any", 22, y, 48, "any"));
+    if (type === "group") {
+      kids.push(s("g", { class: "rr-choice rr-group" }, s("rect", { x: 6, y: 3, width: W - 12, height: H - 6, rx: 6, class: "rr-choice-frame" })),
+        track(0, W, y), box("rr-text", 14, y, 26, "-", true, true), box("rr-chars", 48, y, 30, "0–9"));
+    }
+    if (type === "choice") {
+      const y2 = y + 22;
+      kids.push(s("g", { class: "rr-choice" }, s("rect", { x: 8, y: 3, width: W - 16, height: H - 6, rx: 6, class: "rr-choice-frame" })),
+        track(0, 20, y), track(W - 20, W, y),
+        s("path", { class: "rr-track", d: `M14 ${y}Q20 ${y} 20 ${y + 6}V${y2 - 6}Q20 ${y2} 26 ${y2}H${W - 26}Q${W - 20} ${y2} ${W - 20} ${y2 - 6}V${y + 6}Q${W - 20} ${y} ${W - 14} ${y}` }),
+        track(20, W - 20, y), box("rr-text", 30, y, 32, "abc", true, true), box("rr-text", 30, y2, 32, "def", true, true));
+    }
+    if (type === "nothing") kids.push(track(0, W, y), s("text", { x: W / 2, y: y - 5, class: "rr-repeat", style: "font-size:10px" }, "(left out)"));
+    return s("svg", { class: "rr-sample", width: W, height: H, viewBox: `0 0 ${W} ${H}`, "aria-hidden": "true" }, ...kids);
+  }
 
   /** `option`: the menu is for a new option of a choice ({title, pick(type), nothing()}) instead of a place in a list. */
   function openInsertMenu(list, index, anchor, option) {
     closeMenu();
     const pick = (type) => { closeMenu(); if (option) option.pick(type); else insert(list, index, type); };
+    const item = (testid, label, hint, type, onclick) => h("button", { type: "button", role: "menuitem", "data-testid": testid, onclick },
+      h("span", { class: "rr-menu-words" }, h("strong", {}, label), h("span", {}, hint)), sample(type));
     const menu = h("div", { class: "rr-menu", role: "menu", "data-testid": "rr-insert-menu" },
       h("div", { class: "rr-menu-title" }, option ? option.title : "Add here"),
-      KINDS.map(([type, label, hint]) => h("button", { type: "button", role: "menuitem", "data-testid": `rr-insert-${type}`,
-        onclick: () => pick(type) }, h("strong", {}, label), h("span", {}, hint))),
-      option ? h("button", { type: "button", role: "menuitem", "data-testid": "rr-insert-nothing",
-        onclick: () => { closeMenu(); option.nothing(); } },
-      h("strong", {}, "Nothing"), h("span", {}, "a blank option: the whole One of can be left out")) : null);
+      KINDS.map((k) => (k ? item(`rr-insert-${k[0]}`, k[1], k[2], k[0], () => pick(k[0]))
+        : h("hr", { class: "rr-menu-line", role: "separator" }))),
+      option ? item("rr-insert-nothing", "Nothing", "a blank option: the whole One of can be left out", "nothing",
+        () => { closeMenu(); option.nothing(); }) : null);
     document.body.append(menu);
     position(menu, anchor.getBoundingClientRect());
     menu.querySelector("button").focus();

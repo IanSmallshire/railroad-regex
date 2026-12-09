@@ -171,10 +171,14 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
 
 /* --- popups --- */
 .rr-menu { position: absolute; z-index: 10; background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35); padding: 0.5rem; display: flex; flex-direction: column; gap: 0.2rem; width: 18rem; }
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35); padding: 0.5rem; display: flex; flex-direction: column; gap: 0.2rem; width: 24rem; }
 .rr-menu-title { font-size: 0.75rem; color: var(--muted); padding: 0 0.3rem; }
-.rr-menu button { text-align: left; border: none; background: none; display: flex; flex-direction: column; padding: 0.35rem 0.5rem; }
-.rr-menu button span { font-size: 0.78rem; color: var(--muted); }
+.rr-menu button { text-align: left; border: none; background: none; display: flex; align-items: center; gap: 0.7rem; padding: 0.35rem 0.5rem; }
+.rr-menu-words { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.rr-menu .rr-menu-words > span { font-size: 0.78rem; color: var(--muted); }
+.rr-sample { flex-shrink: 0; overflow: visible; }
+.rr-sample .rr-node { cursor: inherit; }
+.rr-menu-line { border: none; border-top: 1px solid var(--border); margin: 0.25rem 0.2rem; }
 .rr-menu button:hover, .rr-menu button:focus-visible { background: var(--raised); outline: none; }
 /* --- the selected-piece pane: a label column and a value column --- */
 .rr-editor { display: flex; flex-direction: column; gap: 0.55rem; }

@@ -631,3 +631,13 @@ def test_removing_a_one_piece_option_does_not_ask(rr):
     rr.on("dialog", lambda d: (asked.append(d.message), d.dismiss()))
     rr.get_by_test_id("rr-remove-branch").first.click()
     assert asked == [] and regex(rr) == "^loc-def-[a-z]{4}$"
+
+
+def test_the_insert_menu_puts_containers_below_a_line_with_samples(rr):
+    rr.get_by_test_id("rr-plus").first.click()
+    menu = rr.get_by_test_id("rr-insert-menu")
+    order = menu.evaluate("m => Array.from(m.querySelectorAll('button, hr')).map(e => e.dataset.testid || e.tagName)")
+    assert order == ["rr-insert-text", "rr-insert-chars", "rr-insert-any", "HR", "rr-insert-choice", "rr-insert-group"]
+    expect(menu.locator("button .rr-sample")).to_have_count(5)        # a sample drawing beside each
+    sample, words = (menu.get_by_test_id("rr-insert-text").locator(sel).bounding_box() for sel in [".rr-sample", ".rr-menu-words"])
+    assert sample["x"] > words["x"] + words["width"] - 1                # on the right
