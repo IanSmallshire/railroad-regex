@@ -721,23 +721,75 @@
     catch (_) { return null; }
   }
 
+  /** The capture groups, as columns: the pattern's own capture name first (all of the match), then each saved or
+      captured group in order. `n`: its number in the compiled regex. */
+  function captureColumns() {
+    const p = Object.assign({}, pattern, { name: RR.validName(pattern.name) ? pattern.name : "" });
+    const nums = RR.numbers(p), cols = [];
+    if (p.name) cols.push({ label: p.name, n: 1, title: "the capture name: all of the match" });
+    for (const g of RR.captures(p)) cols.push({ label: g.name || `group ${nums.get(g.id)}`, n: nums.get(g.id), id: g.id, title: RR.describeNode(g) });
+    return cols;
+  }
+
+  /** What a group captured: its text, "(empty)", or "–" when it took no part in the match. */
+  function captureCell(m, col) {
+    const v = m ? m[col.n] : undefined;
+    return h("td", { class: "rr-cap", "data-testid": "rr-capture", "data-group": col.label },
+      v === undefined ? h("span", { class: "rr-cap-none", title: "this group took no part in the match" }, "–")
+        : v === "" ? h("span", { class: "rr-cap-none" }, "(empty)") : h("code", {}, v));
+  }
+
+  /** A table: headers (`head`, then one per capture group) over the given rows. */
+  function captureTable(testid, cols, head, rows) {
+    return h("div", { class: "rr-cap-wrap" }, h("table", { class: "rr-cap-table", "data-testid": testid },
+      h("thead", {}, h("tr", {}, ...head.map((t) => h("th", {}, t)),
+        ...cols.map((c) => h("th", { title: c.title, "data-testid": "rr-capture-head", onmouseenter: () => c.id && lightGroup(c.id, true),
+          onmouseleave: () => c.id && lightGroup(c.id, false) }, c.label)))),
+      h("tbody", {}, ...rows)));
+  }
+
+  /** Hovering a capture column lights its group up in the diagram. */
+  function lightGroup(id, on) {
+    document.querySelectorAll(`#rr-diagram [data-id="${id}"]`).forEach((e) => e.classList.toggle("rr-sec-on", on));
+  }
+
   function renderExamples() {
     const re = compiled();
     const list = pattern.items.length ? RR.examples(pattern, 8) : [];
     const sections = RR.sectionRegex(pattern);
-    els.examples.replaceChildren(...list.map((v) => h("li", { class: re && re.test(v) ? "" : "rr-bad", "data-testid": "rr-example" },
-      h("code", {}, v === "" ? "(empty)" : coloured(v, sections).nodes))));
+    const value = (v) => h("code", {}, v === "" ? "(empty)" : coloured(v, sections).nodes);
+    const cols = re ? captureColumns() : [];
+    if (!cols.length) {
+      els.examples.replaceChildren(h("ul", { class: "rr-examples" }, ...list.map((v) => h("li", { class: re && re.test(v) ? "" : "rr-bad", "data-testid": "rr-example" }, value(v)))));
+      return;
+    }
+    // with capture groups: a table, the value and what each group captured from it
+    els.examples.replaceChildren(captureTable("rr-examples-table", cols, ["Value"], list.map((v) => {
+      const m = re.exec(v);
+      return h("tr", { class: m ? "" : "rr-bad" }, h("td", { class: "rr-cap-value", "data-testid": "rr-example" }, value(v)),
+        ...cols.map((c) => captureCell(m, c)));
+    })));
   }
 
   function renderTry() {
     const re = compiled();
     const lines = els.tryInput.value.split("\n").filter((l) => l.length);
     const sections = RR.sectionRegex(pattern);
-    els.tryOut.replaceChildren(...lines.map((l) => {
-      const m = re ? re.exec(l) : null;
-      const shown = m ? (sections ? coloured(l, sections).nodes : l) : l;
-      return h("li", { class: m ? "rr-yes" : "rr-no", "data-testid": "rr-try-result" }, h("span", { class: "rr-tick" }, m ? "✓" : "✗"), h("code", {}, shown));
-    }));
+    const tick = (m) => h("span", { class: "rr-tick" }, m ? "✓" : "✗");
+    const shown = (l, m) => h("code", {}, m ? (sections ? coloured(l, sections).nodes : l) : l);
+    const cols = re ? captureColumns() : [];
+    if (!cols.length) {
+      els.tryOut.replaceChildren(h("ul", { class: "rr-try" }, ...lines.map((l) => {
+        const m = re ? re.exec(l) : null;
+        return h("li", { class: m ? "rr-yes" : "rr-no", "data-testid": "rr-try-result" }, tick(m), shown(l, m));
+      })));
+      return;
+    }
+    els.tryOut.replaceChildren(captureTable("rr-try-table", cols, ["", "Value"], lines.map((l) => {
+      const m = re.exec(l);
+      return h("tr", { class: m ? "rr-yes" : "rr-no", "data-testid": "rr-try-result" }, h("td", {}, tick(m)),
+        h("td", { class: "rr-cap-value" }, shown(l, m)), ...cols.map((c) => captureCell(m, c)));
+    })));
   }
 
   // --- editing -----------------------------------------------------------------------------------

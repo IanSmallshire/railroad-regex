@@ -1073,3 +1073,62 @@ def test_help_closes_with_escape_and_keys_do_not_reach_the_diagram(rr):
     assert regex(rr) == "^loc-(?:abc|def)-[a-z]{4}$"
     rr.keyboard.press("Escape")
     expect(rr.get_by_test_id("rr-about")).to_be_hidden()
+
+
+# --- examples and Try your own with capture groups: a table --------------------------------------------
+
+def capture_rows(rr, testid):
+    return rr.get_by_test_id(testid).locator("tbody tr").evaluate_all(
+        "rows => rows.map((r) => Array.from(r.querySelectorAll('[data-testid=rr-example], .rr-cap-value, [data-testid=rr-capture]'))"
+        ".map((c) => c.textContent))")
+
+
+def test_examples_with_capture_groups_are_a_table_of_what_each_group_captured(rr):
+    decode(rr, FORMAT_SPEC)
+    table = rr.get_by_test_id("rr-examples-table")
+    expect(table).to_be_visible()
+    expect(table.get_by_test_id("rr-capture-head")).to_have_text(["fill", "align", "alt", "width", "version_spec"])
+    rows = capture_rows(rr, "rr-examples-table")
+    assert len(rows) == 8
+    for value, *groups in rows:
+        m = re.fullmatch(FORMAT_SPEC, value, re.X | re.S)
+        assert m, value
+        for want, got in zip(m.groups(), groups):
+            if want is None:
+                assert got == "–", value
+            elif want == "":   # an optional group that matched nothing: JavaScript leaves it out, Python gives ""
+                assert got in ("(empty)", "–"), value
+            else:
+                assert got == want, value
+
+
+def test_without_capture_groups_the_examples_stay_a_list(rr):
+    expect(rr.get_by_test_id("rr-examples-table")).to_have_count(0)
+    expect(rr.get_by_test_id("rr-example")).to_have_count(8)
+
+
+def test_the_patterns_capture_name_is_the_first_column(rr):
+    rr.get_by_test_id("rr-name").fill("location")
+    expect(rr.get_by_test_id("rr-examples-table").get_by_test_id("rr-capture-head")).to_have_text(["location"])
+    for value, whole in capture_rows(rr, "rr-examples-table"):
+        assert value == whole                                            # all of the match
+
+
+def test_numbered_groups_are_columns_too(rr):
+    decode(rr, r"""(["'])(\w+)\1""")
+    expect(rr.get_by_test_id("rr-examples-table").get_by_test_id("rr-capture-head")).to_have_text(["group 1", "group 2"])
+    for value, quote, word in capture_rows(rr, "rr-examples-table"):
+        assert value == f"{quote}{word}{quote}"
+
+
+def test_try_your_own_with_capture_groups_is_a_table(rr):
+    decode(rr, r"^(?<app>[a-z]+)-(?<env>dev|prd)(?:-(?<n>[0-9]{2}))?$")
+    rr.get_by_test_id("rr-tab-try").click()
+    rr.get_by_test_id("rr-try").fill("web-dev-01\napi-prd\nweb-test")
+    results = rr.get_by_test_id("rr-try-result")
+    expect(results).to_have_count(3)
+    assert [r.get_attribute("class") for r in results.all()] == ["rr-yes", "rr-yes", "rr-no"]
+    assert capture_rows(rr, "rr-try-table") == [
+        ["web-dev-01", "web", "dev", "01"],
+        ["api-prd", "api", "prd", "–"],                                  # the optional group took no part
+        ["web-test", "–", "–", "–"]]                                     # no match
