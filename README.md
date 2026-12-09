@@ -42,3 +42,6 @@ Ideas tried out on their own pages before anything goes into the app. Nothing he
   between full and half width. The layout is kept; **Reset layout** puts it back.
 
 Tests: `tests/experiments/test_railroad.py`.
+- Layout: by default the **Selected piece** pane is one column on the left of the diagram, its settings in a label
+  column and a value column. A pane's width button cycles one column → full row → the rest of its row (beside a
+  one-column pane before it). **Reset layout** puts the panes back.

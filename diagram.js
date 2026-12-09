@@ -552,7 +552,7 @@
     } else if (n.type === "any") {
       body.push(h("p", { class: "rr-hint" }, "Any single character: letters, digits, symbols or spaces."));
     } else if (n.type === "group") {
-      const looks = [["", "a group (matches its pieces)"], ...Object.entries(RR.LOOKS).map(([k, v]) => [k, `a check: ${v[1]} … (matches no characters)`])];
+      const looks = [["", "a group"], ...Object.entries(RR.LOOKS).map(([k, v]) => [k, `a check: ${v[1]} …`])];
       body.push(h("div", { class: "rr-field" }, h("label", {}, "This is"),
         h("select", { "data-testid": "rr-look", onchange: (e) => { change(() => { n.look = e.target.value || undefined; if (n.look) { n.min = 1; n.max = 1; delete n.name; } }); openEditor(); } },
           looks.map(([v, l]) => h("option", { value: v, selected: (n.look || "") === v }, l)))));

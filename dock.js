@@ -1,18 +1,21 @@
 /* Movable panes: every <section class="rr-pane" data-pane="id"> in the dock gets a title bar. Drag the bar onto another
-   pane to put it before or after that pane; the bar's buttons move it earlier / later and switch it between full and
-   half width. The arrangement is kept in local storage. */
+   pane to put it before or after that pane; the bar's buttons move it earlier / later and switch its width between one
+   column ("false"), the whole row ("true") and the rest of its row ("rest": beside a one-column pane). The arrangement is
+   kept in local storage. */
 (function (RR) {
   "use strict";
 
-  const STORE = "rr-layout-v1";
+  const STORE = "rr-layout-v2"; // v2: the selected-piece pane beside the diagram
+  const WIDTHS = ["false", "true", "rest"];
+  const widthOf = (p) => (WIDTHS.includes(p.dataset.wide) ? p.dataset.wide : "false");
 
   RR.dock = function (dock) {
     const panes = () => Array.from(dock.querySelectorAll(":scope > .rr-pane"));
-    const defaults = panes().map((p) => ({ id: p.dataset.pane, wide: p.dataset.wide === "true" }));
+    const defaults = panes().map((p) => ({ id: p.dataset.pane, wide: widthOf(p) }));
     let dragged = null;
 
     function save() {
-      try { localStorage.setItem(STORE, JSON.stringify(panes().map((p) => ({ id: p.dataset.pane, wide: p.dataset.wide === "true" })))); }
+      try { localStorage.setItem(STORE, JSON.stringify(panes().map((p) => ({ id: p.dataset.pane, wide: widthOf(p) })))); }
       catch (_) { /* private mode */ }
     }
 
@@ -21,7 +24,7 @@
       for (const { id, wide } of layout) {
         const p = byId.get(id);
         if (!p) continue;
-        p.dataset.wide = wide ? "true" : "false";
+        p.dataset.wide = WIDTHS.includes(String(wide)) ? String(wide) : "false";
         dock.append(p); // in order
         byId.delete(id);
       }
@@ -34,10 +37,12 @@
       const list = panes(), i = list.indexOf(p);
       p.querySelector(".rr-pane-earlier").disabled = i === 0;
       p.querySelector(".rr-pane-later").disabled = i === list.length - 1;
-      const wide = p.dataset.wide === "true";
       const w = p.querySelector(".rr-pane-wide");
-      w.textContent = wide ? "⇥⇤" : "⇤⇥";
-      w.title = wide ? "Make this pane half width" : "Make this pane full width";
+      const next = { false: ["⇤⇥", "Make this pane full width"], true: ["⇥▕", "Make this pane fill the rest of its row (beside a narrow pane)"],
+        rest: ["⇥⇤", "Make this pane one column wide"] }[widthOf(p)];
+      w.textContent = next[0];
+      w.title = next[1];
+      w.setAttribute("aria-label", next[1]);
     }
 
     function moveTo(p, before) {
@@ -78,7 +83,7 @@
       bar.append(grip, title,
         button("rr-pane-earlier", "◀", "Move this pane earlier", () => { const prev = p.previousElementSibling; if (prev) moveTo(p, prev); }),
         button("rr-pane-later", "▶", "Move this pane later", () => { const next = p.nextElementSibling; if (next) moveTo(p, next.nextElementSibling); }),
-        button("rr-pane-wide", "", "", () => { p.dataset.wide = p.dataset.wide === "true" ? "false" : "true"; refreshButtons(p); save(); window.dispatchEvent(new Event("rr-layout")); }));
+        button("rr-pane-wide", "", "", () => { p.dataset.wide = WIDTHS[(WIDTHS.indexOf(widthOf(p)) + 1) % WIDTHS.length]; refreshButtons(p); save(); window.dispatchEvent(new Event("rr-layout")); }));
       bar.addEventListener("dragstart", (e) => {
         if (e.target.closest("button")) { e.preventDefault(); return; }
         dragged = p;

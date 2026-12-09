@@ -200,22 +200,22 @@ def pane(rr, name):
 
 def test_panes_move_with_their_buttons_and_stay_moved(rr):
     first = order(rr)
-    assert first[:2] == ["diagram", "piece"]
+    assert first[:2] == ["piece", "diagram"]
     pane(rr, "try").get_by_test_id("rr-pane-earlier").click()
     assert order(rr).index("try") == first.index("try") - 1
-    pane(rr, "piece").get_by_test_id("rr-pane-wide").click()
-    expect(pane(rr, "piece")).to_have_attribute("data-wide", "false")
+    pane(rr, "piece").get_by_test_id("rr-pane-wide").click()          # one column -> full row
+    expect(pane(rr, "piece")).to_have_attribute("data-wide", "true")
     rr.reload()
     rr.wait_for_selector("body[data-ready=true]")
     assert order(rr).index("try") == first.index("try") - 1
-    expect(pane(rr, "piece")).to_have_attribute("data-wide", "false")
+    expect(pane(rr, "piece")).to_have_attribute("data-wide", "true")
     rr.get_by_role("button", name="Reset layout").click()
     assert order(rr) == first
 
 
 def test_panes_move_by_dragging_their_title_bar(rr):
-    pane(rr, "try").get_by_test_id("rr-pane-bar").drag_to(pane(rr, "diagram"), target_position={"x": 40, "y": 10})
-    assert order(rr)[0] == "try"                                      # dropped on the top half: before it
+    pane(rr, "try").get_by_test_id("rr-pane-bar").drag_to(pane(rr, "piece"), target_position={"x": 20, "y": 10})
+    assert order(rr)[0] == "try"                                      # dropped on the left half of a narrow pane: before it
 
 
 # --- from examples ----------------------------------------------------------------------------------
@@ -457,3 +457,20 @@ def test_a_group_can_be_named_and_turned_into_a_check(rr):
     rr.get_by_test_id("rr-group-tab").first.click()
     rr.get_by_test_id("rr-look").select_option("behind")
     assert regex(rr).startswith(r"(?<=[\w.@-])")
+
+
+def test_the_selected_piece_is_a_narrow_pane_left_of_the_diagram(rr):
+    piece, diagram = pane(rr, "piece").bounding_box(), pane(rr, "diagram").bounding_box()
+    assert abs(piece["y"] - diagram["y"]) < 2                          # the same row
+    assert piece["x"] + piece["width"] < diagram["x"]                  # on its left
+    assert piece["width"] < diagram["width"] / 2
+    node(rr, "def").click()
+    editor = rr.get_by_test_id("rr-editor")
+    label = editor.locator(".rr-field > label").first.bounding_box()
+    value = rr.get_by_test_id("rr-text").bounding_box()
+    assert abs(label["y"] - value["y"]) < 12 and label["x"] + label["width"] <= value["x"]   # label, then value
+    pane(rr, "diagram").get_by_test_id("rr-pane-wide").click()        # rest -> one column
+    expect(pane(rr, "diagram")).to_have_attribute("data-wide", "false")
+    pane(rr, "diagram").get_by_test_id("rr-pane-wide").click()        # -> full row
+    pane(rr, "diagram").get_by_test_id("rr-pane-wide").click()        # -> rest of the row again
+    expect(pane(rr, "diagram")).to_have_attribute("data-wide", "rest")
