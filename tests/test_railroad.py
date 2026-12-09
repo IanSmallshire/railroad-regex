@@ -616,21 +616,29 @@ def test_the_divider_stops_at_a_sensible_width(rr):
 def test_removing_an_option_of_several_pieces_asks_first(rr):
     rr.get_by_test_id("rr-input").fill("^(?:ab-[0-9]|cd)$")
     rr.get_by_test_id("rr-explain-go").click()
-    asked = []
-    rr.once("dialog", lambda d: (asked.append(d.message), d.dismiss()))
+    browser_dialogs = []
+    rr.on("dialog", lambda d: (browser_dialogs.append(d.message), d.dismiss()))
     rr.get_by_test_id("rr-remove-branch").first.click()                # ab- then a digit: 2 pieces
-    assert asked and "2 pieces" in asked[0]
+    ask = rr.get_by_test_id("rr-ask")
+    expect(ask).to_be_visible()
+    expect(ask).to_contain_text("2 pieces")
+    rr.get_by_test_id("rr-ask-no").click()
+    expect(ask).to_have_count(0)
     assert regex(rr) == "^(?:ab-[0-9]|cd)$"                            # said no: kept
-    rr.once("dialog", lambda d: d.accept())
     rr.get_by_test_id("rr-remove-branch").first.click()
+    rr.keyboard.press("Escape")                                         # Escape says no too
+    expect(ask).to_have_count(0)
+    assert regex(rr) == "^(?:ab-[0-9]|cd)$"
+    rr.get_by_test_id("rr-remove-branch").first.click()
+    rr.get_by_test_id("rr-ask-yes").click()
     assert regex(rr) == "^cd$"
+    assert browser_dialogs == []                                        # never the browser's own confirm
 
 
 def test_removing_a_one_piece_option_does_not_ask(rr):
-    asked = []
-    rr.on("dialog", lambda d: (asked.append(d.message), d.dismiss()))
     rr.get_by_test_id("rr-remove-branch").first.click()
-    assert asked == [] and regex(rr) == "^loc-def-[a-z]{4}$"
+    expect(rr.get_by_test_id("rr-ask")).to_have_count(0)
+    assert regex(rr) == "^loc-def-[a-z]{4}$"
 
 
 def test_the_insert_menu_puts_containers_below_a_line_with_samples(rr):

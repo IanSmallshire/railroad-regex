@@ -149,17 +149,42 @@
 
   /** Remove one option (branch) of a choice, asking first when it holds more than one piece; removing the last one
       removes the choice. */
-  function removeOption(choice, list) {
-    const i = choice.options.indexOf(list);
-    if (i < 0) return;
+  function removeOption(choice, list, after) {
+    if (choice.options.indexOf(list) < 0) return;
     let count = 0;
     RR.walk(list, () => { count++; });
-    if (count > 1 && !window.confirm(`Remove this option and its ${count} pieces (${RR.describe(list)})?`)) return;
-    change(() => {
-      choice.options.splice(i, 1);
-      if (!choice.options.length) { const at = RR.find(pattern.items, choice.id); if (at) at.list.splice(at.index, 1); }
+    const remove = () => {
+      const i = choice.options.indexOf(list);
+      if (i < 0) return;
+      change(() => {
+        choice.options.splice(i, 1);
+        if (!choice.options.length) { const at = RR.find(pattern.items, choice.id); if (at) at.list.splice(at.index, 1); }
+      });
+      if (selected && !RR.find(pattern.items, selected)) select(null);
+      if (after) after();
+    };
+    if (count > 1) ask(`Remove this option and its ${count} pieces?`, RR.describe(list), "Remove", remove);
+    else remove();
+  }
+
+  /** An in-page yes / no question (a modal <dialog>): Escape, the backdrop or Keep says no. */
+  function ask(question, detail, yes, onYes) {
+    const back = document.activeElement;
+    const dialog = h("dialog", { class: "rr-ask", "data-testid": "rr-ask", "aria-labelledby": "rr-ask-q" },
+      h("p", { id: "rr-ask-q", class: "rr-ask-q" }, question),
+      detail ? h("p", { class: "rr-ask-detail", "data-testid": "rr-ask-detail" }, detail) : null,
+      h("div", { class: "rr-ask-buttons" },
+        h("button", { type: "button", "data-testid": "rr-ask-no", onclick: () => dialog.close("no") }, "Keep"),
+        h("button", { type: "button", class: "rr-ask-yes", "data-testid": "rr-ask-yes", onclick: () => dialog.close("yes") }, yes)));
+    dialog.addEventListener("click", (e) => { if (e.target === dialog) dialog.close("no"); });   // a click on the backdrop
+    dialog.addEventListener("close", () => {
+      dialog.remove();
+      if (back && back.isConnected) back.focus();
+      if (dialog.returnValue === "yes") onYes();
     });
-    if (selected && !RR.find(pattern.items, selected)) select(null);
+    document.body.append(dialog);
+    dialog.showModal();
+    dialog.querySelector("[data-testid=rr-ask-no]").focus();
   }
 
   /** A red × at (x, y) that removes an option of a choice. */
@@ -718,7 +743,7 @@
         h("ol", { class: "rr-options" }, n.options.map((o, i) => h("li", {},
           h("span", {}, RR.describe(o) || "nothing (so it can be left out)"),
           h("button", { type: "button", class: "rr-small", title: "Remove this option", "data-testid": "rr-remove-option",
-            onclick: () => { removeOption(n, o); openEditor(false); } }, "✕")))),
+            onclick: () => removeOption(n, o, () => openEditor(false)) }, "✕")))),
         h("div", { class: "rr-row" },
           h("button", { type: "button", class: "rr-small", onclick: (e) => addOption(n, e.currentTarget) }, "+ Add option"),
           h("button", { type: "button", class: "rr-small", title: "An empty option means the whole choice can be left out",

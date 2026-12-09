@@ -180,6 +180,14 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
 .rr-sample .rr-node { cursor: inherit; }
 .rr-menu-line { border: none; border-top: 1px solid var(--border); margin: 0.25rem 0.2rem; }
 .rr-menu button:hover, .rr-menu button:focus-visible { background: var(--raised); outline: none; }
+/* --- the in-page question (Remove this option?) --- */
+.rr-ask { background: var(--panel); color: inherit; border: 1px solid var(--border); border-radius: 10px; padding: 1rem 1.1rem;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.4); max-width: 26rem; }
+.rr-ask::backdrop { background: rgba(0, 0, 0, 0.35); }
+.rr-ask-q { margin: 0 0 0.4rem; font-weight: 600; }
+.rr-ask-detail { margin: 0 0 0.9rem; color: var(--muted); font-size: 0.85rem; }
+.rr-ask-buttons { display: flex; justify-content: flex-end; gap: 0.5rem; }
+.rr-ask-yes { background: var(--danger); border-color: var(--danger); color: #fff; }
 /* --- the selected-piece pane: a label column and a value column --- */
 .rr-editor { display: flex; flex-direction: column; gap: 0.55rem; }
 .rr-editor-head { display: flex; gap: 0.5rem; align-items: baseline; }
