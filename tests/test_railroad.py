@@ -505,3 +505,10 @@ def test_a_group_can_be_named_and_turned_into_a_check(rr):
     rr.get_by_test_id("rr-group-tab").first.click()
     rr.get_by_test_id("rr-look").select_option("behind")
     assert regex(rr).startswith(r"(?<=[\w.@-])")
+
+
+def test_examples_are_one_per_line(rr):
+    boxes = [e.bounding_box() for e in rr.get_by_test_id("rr-example").all()]
+    assert len(boxes) > 2
+    assert all(b["y"] > a["y"] + a["height"] - 1 for a, b in zip(boxes, boxes[1:]))   # each below the one before
+    assert len({round(b["x"]) for b in boxes}) == 1                                      # lined up on the left

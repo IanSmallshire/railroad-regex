@@ -99,7 +99,7 @@ span.rr-sec.rr-sec-on { background: color-mix(in srgb, var(--sec) 45%, transpare
 .rr-extra { width: 11rem; font-family: ui-monospace, monospace; }
 small { color: var(--muted); }
 .rr-error { color: var(--danger); }
-.rr-examples { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.rr-examples { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 0.25rem; } /* one per line */
 .rr-examples li { background: var(--bg); padding: 0.15rem 0.5rem; border-radius: 4px; max-width: 100%; overflow-wrap: anywhere; }
 .rr-examples li.rr-bad { outline: 1px solid var(--danger); }
 textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; }
