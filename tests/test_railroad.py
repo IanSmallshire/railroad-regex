@@ -107,10 +107,35 @@ def test_build_the_example_by_clicking(rr):
     expect(rr.get_by_test_id("rr-repeat")).to_have_text(["4 times"])
 
 
-def test_grey_option_branch_adds_an_option(rr):
+def test_grey_option_branch_asks_what_to_add(rr):
     rr.get_by_test_id("rr-add-option").click()
+    expect(rr.get_by_test_id("rr-insert-menu")).to_contain_text("New option")
+    assert regex(rr) == "^loc-(?:abc|def)-[a-z]{4}$"                  # nothing added until a type is picked
+    rr.get_by_test_id("rr-insert-text").click()
+    expect(rr.get_by_test_id("rr-text")).to_be_focused()              # ready to type the new option
+    rr.locator("#rr-undo").click()                                     # adding it was one step
+    assert regex(rr) == "^loc-(?:abc|def)-[a-z]{4}$"
+    rr.get_by_test_id("rr-add-option").click()
+    rr.get_by_test_id("rr-insert-text").click()
     rr.get_by_test_id("rr-text").fill("ghi")
     assert regex(rr) == "^loc-(?:abc|def|ghi)-[a-z]{4}$"
+
+
+def test_a_new_option_can_be_characters_or_nothing(rr):
+    rr.get_by_test_id("rr-add-option").click()
+    rr.get_by_test_id("rr-insert-chars").click()
+    assert regex(rr) == "^loc-(?:abc|def|[a-z])-[a-z]{4}$"
+    rr.get_by_test_id("rr-add-option").click()
+    rr.get_by_test_id("rr-insert-nothing").click()
+    assert regex(rr) == "^loc-(?:abc|def|[a-z])?-[a-z]{4}$"            # a blank option: can be left out
+    expect(rr.get_by_test_id("rr-remove-empty")).to_have_count(1)
+
+
+def test_closing_the_new_option_menu_adds_nothing(rr):
+    rr.get_by_test_id("rr-add-option").click()
+    rr.keyboard.press("Escape")
+    expect(rr.get_by_test_id("rr-insert-menu")).to_have_count(0)
+    assert regex(rr) == "^loc-(?:abc|def)-[a-z]{4}$"
 
 
 def test_characters_and_repeats_from_the_popup(rr):
@@ -152,6 +177,7 @@ def test_examples_are_shown_and_match(rr):
 
 def test_pattern_is_kept_after_a_reload(rr):
     rr.get_by_test_id("rr-add-option").click()
+    rr.get_by_test_id("rr-insert-text").click()
     rr.get_by_test_id("rr-text").fill("ghi")
     rr.reload()
     rr.wait_for_selector("body[data-ready=true]")
@@ -585,3 +611,23 @@ def test_the_divider_stops_at_a_sensible_width(rr):
     rr.mouse.move(20, y, steps=5)
     rr.mouse.up()
     assert area(rr, "piece")["width"] >= 280 - 1
+
+
+def test_removing_an_option_of_several_pieces_asks_first(rr):
+    rr.get_by_test_id("rr-input").fill("^(?:ab-[0-9]|cd)$")
+    rr.get_by_test_id("rr-explain-go").click()
+    asked = []
+    rr.once("dialog", lambda d: (asked.append(d.message), d.dismiss()))
+    rr.get_by_test_id("rr-remove-branch").first.click()                # ab- then a digit: 2 pieces
+    assert asked and "2 pieces" in asked[0]
+    assert regex(rr) == "^(?:ab-[0-9]|cd)$"                            # said no: kept
+    rr.once("dialog", lambda d: d.accept())
+    rr.get_by_test_id("rr-remove-branch").first.click()
+    assert regex(rr) == "^cd$"
+
+
+def test_removing_a_one_piece_option_does_not_ask(rr):
+    asked = []
+    rr.on("dialog", lambda d: (asked.append(d.message), d.dismiss()))
+    rr.get_by_test_id("rr-remove-branch").first.click()
+    assert asked == [] and regex(rr) == "^loc-def-[a-z]{4}$"

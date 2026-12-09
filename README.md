@@ -64,8 +64,10 @@ The page is laid out as:
   characters of the kinds seen, keeping any character that is in the same place in every value and a shared start or
   end. Runs never split by a delimiter that repeat as a whole (`a10`, `t9r4`) stay one "one of". Values whose runs
   differ become options. Undo brings the old diagram back.
+- **+ option** asks what the new option starts with (Text, One of, Characters, Any character, Group) or **Nothing**
+  (a blank option, so the whole One of can be left out); closing the menu adds nothing.
 - Every option of a One of has a red × at its end that removes the whole option (removing the last one removes the
-  One of); an empty ("nothing") option has one too.
+  One of); it asks first when the option holds more than one piece. An empty ("nothing") option has one too.
 - **Groups** treat several pieces as one, so they can be made optional or repeated together (e.g. `(?:-[0-9]{2})?`).
   Shift+click a second piece to select the run between them (on the same track), then **Group them**; or use
   **Put in a group** on one piece, or add an empty **Group** from a **+**. A group is drawn in a teal frame with its own

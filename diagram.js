@@ -147,10 +147,14 @@
 
   const XW = 24; // room for a branch's red ×
 
-  /** Remove one option (branch) of a choice; removing the last one removes the choice. */
+  /** Remove one option (branch) of a choice, asking first when it holds more than one piece; removing the last one
+      removes the choice. */
   function removeOption(choice, list) {
     const i = choice.options.indexOf(list);
     if (i < 0) return;
+    let count = 0;
+    RR.walk(list, () => { count++; });
+    if (count > 1 && !window.confirm(`Remove this option and its ${count} pieces (${RR.describe(list)})?`)) return;
     change(() => {
       choice.options.splice(i, 1);
       if (!choice.options.length) { const at = RR.find(pattern.items, choice.id); if (at) at.list.splice(at.index, 1); }
@@ -219,8 +223,8 @@
         L.lines.append(s("path", { class: "rr-track rr-ghost", d: `M${x} ${y}Q${x + ARC} ${y} ${x + ARC} ${y + ARC}V${ya - ARC}Q${x + ARC} ${ya} ${x + 2 * ARC} ${ya}H${right - 2 * ARC}Q${right - ARC} ${ya} ${right - ARC} ${ya - ARC}V${y + ARC}Q${right - ARC} ${y} ${right} ${y}` }));
         const ax = x + 2 * ARC + (W - addW) / 2;
         L.plus.append(s("g", { class: "rr-add-option", role: "button", tabindex: "0", "data-testid": "rr-add-option",
-          onclick: (e) => { e.stopPropagation(); addOption(n); },
-          onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); addOption(n); } } },
+          onclick: (e) => { e.stopPropagation(); addOption(n, e.currentTarget); },
+          onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); addOption(n, e.currentTarget); } } },
         s("rect", { x: ax, y: ya - 10, width: addW, height: 20, rx: 10 }), s("text", { x: ax + addW / 2, y: ya + 4 }, "+ option")));
       },
     };
@@ -509,17 +513,26 @@
     select(null);
   }
 
-  function insert(list, index, type) {
+  /** `merge`: part of the change just made (one undo step). */
+  function insert(list, index, type, merge) {
     const node = RR.make(type);
-    change(() => list.splice(index, 0, node));
+    if (merge) { list.splice(index, 0, node); save(); render(); } else change(() => list.splice(index, 0, node));
     // a new choice: start typing its first option
     select(type === "choice" ? node.options[0][0].id : node.id);
   }
 
-  function addOption(choice) {
-    const node = RR.make("text");
-    change(() => choice.options.push([node]));
-    select(node.id);
+  /** Add an option to a choice: ask what it starts with (or nothing, so the choice can be left out). Closing the menu
+      adds nothing. */
+  function addOption(choice, anchor) {
+    openInsertMenu(null, 0, anchor, {
+      title: "New option",
+      nothing: () => { change(() => choice.options.push([])); select(choice.id); },
+      pick: (type) => {
+        const list = [];
+        change(() => choice.options.push(list));
+        insert(list, 0, type, true);
+      },
+    });
   }
 
   function removeSelected() {
@@ -547,12 +560,17 @@
     ["group", "Group", "pieces that repeat or can be left out together, e.g. -01 -02"],
   ];
 
-  function openInsertMenu(list, index, anchor) {
+  /** `option`: the menu is for a new option of a choice ({title, pick(type), nothing()}) instead of a place in a list. */
+  function openInsertMenu(list, index, anchor, option) {
     closeMenu();
+    const pick = (type) => { closeMenu(); if (option) option.pick(type); else insert(list, index, type); };
     const menu = h("div", { class: "rr-menu", role: "menu", "data-testid": "rr-insert-menu" },
-      h("div", { class: "rr-menu-title" }, "Add here"),
+      h("div", { class: "rr-menu-title" }, option ? option.title : "Add here"),
       KINDS.map(([type, label, hint]) => h("button", { type: "button", role: "menuitem", "data-testid": `rr-insert-${type}`,
-        onclick: () => { closeMenu(); insert(list, index, type); } }, h("strong", {}, label), h("span", {}, hint))));
+        onclick: () => pick(type) }, h("strong", {}, label), h("span", {}, hint))),
+      option ? h("button", { type: "button", role: "menuitem", "data-testid": "rr-insert-nothing",
+        onclick: () => { closeMenu(); option.nothing(); } },
+      h("strong", {}, "Nothing"), h("span", {}, "a blank option: the whole One of can be left out")) : null);
     document.body.append(menu);
     position(menu, anchor.getBoundingClientRect());
     menu.querySelector("button").focus();
@@ -671,9 +689,9 @@
         h("ol", { class: "rr-options" }, n.options.map((o, i) => h("li", {},
           h("span", {}, RR.describe(o) || "nothing (so it can be left out)"),
           h("button", { type: "button", class: "rr-small", title: "Remove this option", "data-testid": "rr-remove-option",
-            onclick: () => { change(() => n.options.splice(i, 1)); openEditor(false); } }, "✕")))),
+            onclick: () => { removeOption(n, o); openEditor(false); } }, "✕")))),
         h("div", { class: "rr-row" },
-          h("button", { type: "button", class: "rr-small", onclick: () => addOption(n) }, "+ Add option"),
+          h("button", { type: "button", class: "rr-small", onclick: (e) => addOption(n, e.currentTarget) }, "+ Add option"),
           h("button", { type: "button", class: "rr-small", title: "An empty option means the whole choice can be left out",
             onclick: () => { change(() => n.options.push([])); openEditor(false); } }, "+ Add “nothing”")),
         h("small", {}, "Edit an option in the diagram: click its pieces, or its + to add more.")));
