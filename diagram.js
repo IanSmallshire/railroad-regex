@@ -661,8 +661,8 @@
     if (type === "edge") kids.push(track(0, W, y), box("rr-edge", 12, y, 68, "start of text", true));
     if (type === "ref") {
       kids.push(s("g", { class: "rr-choice rr-group rr-linked" }, s("rect", { x: 2, y: 9, width: 30, height: H - 12, rx: 5, class: "rr-choice-frame" })),
-        track(0, W, y + 3), box("rr-chars", 8, y + 3, 18, "\"'"), box("rr-ref", 36, y + 3, 54, "same as 1"),
-        s("path", { class: "rr-link-line", d: `M63 ${y - 7}V3H17V9` }));
+        track(0, W, y + 3), box("rr-chars", 8, y + 3, 18, "\"'"), box("rr-ref", 44, y + 3, 42, "same"),
+        s("path", { class: "rr-link-line", d: `M65 ${y - 7}V3H17V9` }));
     }
     if (type === "nothing") kids.push(track(0, W, y), s("text", { x: W / 2, y: y - 5, class: "rr-repeat", style: "font-size:10px" }, "(left out)"));
     return s("svg", { class: "rr-sample", width: W, height: H, viewBox: `0 0 ${W} ${H}`, "aria-hidden": "true" }, ...kids);
