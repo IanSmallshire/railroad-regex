@@ -202,7 +202,7 @@ def test_the_layout_follows_the_sketch(rr):
     assert regex_["y"] > piece["y"] + piece["height"] - 1                    # 2 under 1
     assert abs(diagram["y"] - piece["y"]) < 2 and diagram["x"] > piece["x"]  # the diagram beside 1 and 2
     assert diagram["y"] + diagram["height"] >= regex_["y"] + regex_["height"] - 1
-    assert tabs["y"] > diagram["y"] + diagram["height"] - 1 and abs(tabs["x"] - diagram["x"]) < 2   # 3 under the diagram
+    assert tabs["y"] > regex_["y"] + regex_["height"] - 1 and abs(tabs["x"] - piece["x"]) < 2       # 3 under 2, on the left
     assert piece["width"] < diagram["width"] / 2
 
 

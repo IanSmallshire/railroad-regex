@@ -30,9 +30,9 @@ main { padding: 0 1.2rem 2rem; }
    start  | values or a regex
    piece  | diagram
    regex  | diagram
-          | examples / try (tabs)                                                                      */
+   tabs   | diagram   (examples / try your own)                                                      */
 .rr-layout { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 0.8rem; align-items: start;
-  grid-template-areas: "menu input" "piece diagram" "regex diagram" ". tabs"; }
+  grid-template-areas: "menu input" "piece diagram" "regex diagram" "tabs diagram"; }
 .rr-area-menu { grid-area: menu; align-self: stretch; }
 .rr-area-input { grid-area: input; align-self: stretch; }
 .rr-area-piece { grid-area: piece; height: var(--piece-h); }
@@ -53,7 +53,7 @@ main { padding: 0 1.2rem 2rem; }
 .rr-area-input textarea { min-height: 4.2rem; }
 .rr-area-input .rr-notes { max-height: 8.5rem; overflow-y: auto; }
 .rr-area-piece .rr-editor { flex: 1; min-height: 0; overflow-y: auto; }
-.rr-area-diagram .rr-canvas { flex: 1; display: flex; align-items: center; }
+.rr-area-diagram .rr-canvas { flex: 1; display: flex; align-items: flex-start; }
 /* tabs */
 .rr-tabs { display: flex; align-items: center; gap: 0.2rem; margin: 0 -0.8rem; padding: 0.3rem 0.8rem 0; border-bottom: 1px solid var(--border);
   background: var(--raised); border-radius: 8px 8px 0 0; }

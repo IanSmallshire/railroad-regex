@@ -18,9 +18,10 @@ The page is laid out as:
 +--------------+                                 |
 | Regex +      |                                 |
 | In words     |                                 |
++--------------+                                 |
+| Examples /   |                                 |
+| Try your own |                                 |
 +--------------+---------------------------------+
-               | Examples it matches | Try your own (tabs)
-               +---------------------------------+
 ```
 
 - **Start**: **New** (an empty diagram), **Examples…** (ready-made patterns), Undo / Redo.
@@ -43,7 +44,7 @@ The page is laid out as:
   between N and M, at least N, any number). The pane shows the regex for that piece as context; optional pieces get a
   bypass line over them and repeated ones a loop under them.
 - Beside the diagram: the regex (whole value or anywhere; an optional capture name, which in AzureAnon would be the
-  category) and the pattern in words; below it, random examples it matches and a box to try your own values.
+  category) and the pattern in words; under them, random examples it matches and a box to try your own values.
 - Undo / redo (Ctrl+Z / Ctrl+Y), Delete removes the selected piece, and the pattern is kept in local storage.
 - **Decode a regex**: paste a regex (plain, or `/…/flags` as written in code) and **Decode this regex** (or Ctrl+Enter).
   It is drawn as a diagram you can then change, with notes on what each unusual part means. Named groups

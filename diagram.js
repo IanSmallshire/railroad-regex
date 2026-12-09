@@ -297,7 +297,7 @@
 
   const MIN_SCALE = 1.15, MAX_SCALE = 1.5; // never smaller than this: long diagrams wrap into rows instead
   const STRIP = 18;                        // room under a row for its section strips
-  const RETURN = 22;                       // room between rows for the line back to the left
+  const RETURN = 64;                       // room between rows: the line back to the left runs through the middle
 
   /** Top-level pieces in rows that fit `room` (diagram units): [[from, to), ...]. */
   function rows(parts, room) {
@@ -360,7 +360,7 @@
       if (next) {
         // down from the end of this row, back to the left, and down into the start of the next
         const xr = cx, xl = left - ARC * 2;
-        const yr = row.y + row.down + STRIP + RETURN / 2 - 2;
+        const yr = row.y + row.down + STRIP + (next.y - next.up - row.y - row.down - STRIP) / 2;
         L.lines.append(s("path", { class: "rr-track rr-wrap", "data-testid": "rr-wrap",
           d: `M${xr} ${row.y}Q${xr + ARC} ${row.y} ${xr + ARC} ${row.y + ARC}V${yr - ARC}Q${xr + ARC} ${yr} ${xr} ${yr}` +
              `H${xl + ARC}Q${xl} ${yr} ${xl} ${yr + ARC}V${next.y - ARC}Q${xl} ${next.y} ${xl + ARC} ${next.y}H${left}` }));
