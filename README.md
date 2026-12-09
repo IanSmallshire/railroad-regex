@@ -79,6 +79,13 @@ and a long diagram scrolls without moving the left column. On a narrow screen it
   A regex written in **verbose form** (over several lines, or with `(?x)` or an `x` flag) has its spaces, line breaks
   and `# comments` left out first (inside `[ … ]`, and escaped as `\ ` or `\#`, they are characters). Python's
   `(?P<name>…)` and `(?P=name)` are read as `(?<name>…)` and `\k<name>`.
+- **Comments**: each `# comment` of a verbose regex is drawn in green italics over the piece it is about: the
+  outermost piece its line starts (`(?P<fill>.)?  # fill character` goes on the `fill` group, `(?:  # …` on the
+  group that opens there). A comment on a line of its own goes on the next piece; one on a line that only closes a
+  group (`)?  # end of …`) goes on that group, unless it has a comment already. Comments on `^` and `$` go over the
+  start and end of the diagram. Text on different lines stays in separate pieces, so each keeps its comment. A
+  piece's comment can be typed, changed or cleared in the **Comment** box of the Selected piece pane; comments are
+  kept with the pattern but are not part of the regex.
   It is drawn as a diagram you can then change, with notes on what each unusual part means. Named groups
   `(?<name>…)` become a group "saved as name" (its name can be changed or cleared in the Selected piece pane);
   look-arounds `(?=…)` `(?!…)` `(?<=…)` `(?<!…)` become a dashed orange "check" group that matches no characters;

@@ -642,11 +642,18 @@
     // verbose form: (?x) at the start, an x flag, or a regex written over several lines with # comments
     const xflag = /^\(\?([a-z]*)x([a-z]*)\)/.exec(src);
     if (xflag) src = (xflag[1] + xflag[2] ? `(?${xflag[1]}${xflag[2]})` : "") + src.slice(xflag[0].length);
+    let verbose = null; // its comments, to be put on the pieces they describe
     if (xflag || (slashed && slashed[2].includes("x")) || /\n/.test(src)) {
-      src = RR.compact(src);
-      notes.push("Written in verbose form: its spaces, line breaks and # comments are left out.");
+      verbose = RR.compactLayout(src);
+      src = verbose.src;
+      notes.push(`Written in verbose form: its spaces and line breaks are left out${verbose.comments.length ? ", and each # comment is shown over the piece its line starts" : ""}.`);
     }
-    src = RR.fromPython(src, notes);
+    const shifts = [];
+    src = RR.fromPython(src, notes, shifts);
+    const moved = (o) => o + shifts.filter((x) => x.at < o).reduce((t, x) => t + x.d, 0);
+    const lineStarts = verbose ? verbose.lines.map(moved) : [];
+    const lineOf = (o) => { let k = 0; while (k + 1 < lineStarts.length && lineStarts[k + 1] <= o) k++; return k; };
+    const pos = new Map(); // piece -> { at, end }: where it is in the regex, to find the piece a comment is about
     if (!src) return { pattern: null, notes, error: "Paste a regex to draw it." };
     try { new RegExp(src); } catch (e) { return { pattern: null, notes, error: `Not a valid regex: ${e.message.replace(/^Invalid regular expression: /, "")}` }; }
     let i = 0;
@@ -682,6 +689,8 @@
             note("lazy", `"${src.slice(start, i)}": the ? after a repeat makes it lazy: as few as possible. It does not change which values match, but it can change which part of a longer text is picked (and so what a group captures).`);
           }
         }
+        for (const n of atom) if (!pos.has(n)) pos.set(n, { at: start, end: i });
+        if (atom.length === 1) pos.get(atom[0]).end = i; // (?:ab)? kept as the piece ab: it ends after the )?
         items.push(...atom);
       }
       return merge(items);
@@ -693,7 +702,9 @@
       for (const n of items) {
         const last = out[out.length - 1];
         const plain = (x) => x && x.type === "text" && x.min === 1 && x.max === 1;
-        if (plain(n) && plain(last)) last.text += n.text; else out.push(n);
+        // in a verbose regex, text on different lines stays apart (each line can have its own comment)
+        const apart = verbose && last && pos.has(n) && pos.has(last) && lineOf(pos.get(n).at) !== lineOf(pos.get(last).at);
+        if (plain(n) && plain(last) && !apart) last.text += n.text; else out.push(n);
       }
       return out;
     }
@@ -856,6 +867,23 @@
     const options = items;
     items = options.length > 1 ? [RR.make("choice", { options: tidyOptions(options) })] : options[0];
     let whole = false;
+    const edgeNotes = {};
+    // each # comment goes on the piece it is about: the outermost piece its line starts (a comment on a line of its
+    // own: the next piece); a line that only closes a group (")?  # end of …") gives it to the piece that ends there
+    // if that has none
+    if (verbose) {
+      const order = [];
+      walk(items, (n) => { if (pos.has(n)) order.push(n); });
+      const add = (n, text) => { n.note = n.note ? `${n.note}\n${text}` : text; };
+      for (const c of verbose.comments) {
+        const at = moved(c.at), from = moved(c.lineStart);
+        if (c.own) { const n = order.find((m) => pos.get(m).at >= at); if (n) add(n, c.text); continue; }
+        const starts = order.find((m) => pos.get(m).at >= from && pos.get(m).at < at);
+        if (starts) { add(starts, c.text); continue; }
+        const closes = order.find((m) => pos.get(m).end > from && pos.get(m).end <= at);
+        if (closes && !closes.note) add(closes, c.text);
+      }
+    }
     // ^…$ around everything: the whole value
     // point each \1 or \k<name> at its group; one that points at nothing stays as written
     for (const r of refs) {
@@ -865,6 +893,8 @@
     }
     const isEdge = (n, at) => n && n.type === "edge" && n.at === at;
     if (isEdge(items[0], "start") && isEdge(items[items.length - 1], "end") && items.length >= 2) {
+      if (items[0].note) edgeNotes.startNote = items[0].note;          // drawn over the start and end of the diagram
+      if (items[items.length - 1].note) edgeNotes.endNote = items[items.length - 1].note;
       items = items.slice(1, -1);
       whole = true;
       notes.unshift("^ … $: the whole value must match, not just part of it.");
@@ -872,15 +902,23 @@
     let name = "";
     const pointedAt = (g) => refs.some((r) => r.n.to === g.id);
     if (items.length === 1 && items[0].type === "group" && items[0].name && items[0].min === 1 && items[0].max === 1 && !pointedAt(items[0])) {
-      name = items[0].name; items = items[0].items;
+      name = items[0].name;
+      if (items[0].note) edgeNotes.startNote = edgeNotes.startNote ? `${edgeNotes.startNote}\n${items[0].note}` : items[0].note;
+      items = items[0].items;
     }
-    return { pattern: { whole, name, items }, notes, error: null, source: src };
+    return { pattern: Object.assign({ whole, name, items }, edgeNotes), notes, error: null, source: src };
   };
 
   /** A verbose (x) regex without its layout: white space and # comments outside [ … ] are left out; an escaped
       space or # (\\  \\#) is kept, as the character. */
-  RR.compact = function (src) {
-    let out = "", inClass = false;
+  RR.compact = (src) => RR.compactLayout(src).src;
+
+  /** RR.compact, and where its comments and lines were: { src, comments: [{ text, at, lineStart, own }], lines }.
+      Offsets are in the compact regex: `at` is where the comment was, `lineStart` where its line's regex starts
+      (`own`: the comment is the whole line); `lines` holds where each line's regex starts. */
+  RR.compactLayout = function (src) {
+    let out = "", inClass = false, lineStart = 0;
+    const comments = [], lines = [0];
     for (let i = 0; i < src.length; i++) {
       const c = src[i];
       if (c === "\\") {
@@ -890,15 +928,21 @@
         i++;
       } else if (inClass) { out += c; if (c === "]") inClass = false; }
       else if (c === "[") { out += c; inClass = true; if (src[i + 1] === "^") out += src[++i]; if (src[i + 1] === "]") out += src[++i]; }
+      else if (c === "\n") { lineStart = out.length; lines.push(lineStart); }
       else if (/\s/.test(c)) continue;
-      else if (c === "#") { while (i < src.length && src[i] !== "\n") i++; }
+      else if (c === "#") {
+        const end = src.indexOf("\n", i);
+        const text = src.slice(i + 1, end < 0 ? src.length : end).trim();
+        if (text) comments.push({ text, at: out.length, lineStart, own: out.length === lineStart });
+        i = (end < 0 ? src.length : end) - 1; // the line break itself starts the next line
+      }
       else out += c;
     }
-    return out;
+    return { src: out, comments, lines };
   };
 
   /** Python's spellings JavaScript does not take: (?P<name>…) and (?P=name). */
-  RR.fromPython = function (src, notes) {
+  RR.fromPython = function (src, notes, shifts) {
     let out = "", inClass = false, changed = false;
     for (let i = 0; i < src.length; i++) {
       const c = src[i];
@@ -907,7 +951,9 @@
       if (c === "[") { out += c; inClass = true; if (src[i + 1] === "^") out += src[++i]; if (src[i + 1] === "]") out += src[++i]; continue; }
       const m = c === "(" && /^\(\?P(<|=)([A-Za-z_][A-Za-z0-9_]*)(>|\))/.exec(src.slice(i));
       if (m && (m[1] === "<") === (m[3] === ">")) {
-        out += m[1] === "<" ? `(?<${m[2]}>` : `\\k<${m[2]}>`;
+        const put = m[1] === "<" ? `(?<${m[2]}>` : `\\k<${m[2]}>`;
+        if (shifts) shifts.push({ at: i, d: put.length - m[0].length }); // so offsets found before can be moved
+        out += put;
         i += m[0].length - 1;
         changed = true;
       } else out += c;

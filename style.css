@@ -1,15 +1,15 @@
 :root {
   --bg: #1e1f22; --panel: #2b2d30; --raised: #393b40; --fg: #dfe1e5; --muted: #9da0a8; --border: #43454a;
   --track: #8c8f96; --ghost: #5a5d63; --accent: #3574f0;
-  --text: #3574f0; --chars: #3fb950; --any: #d29922; --choice: #a371f7; --group: #2aacb8; --danger: #e5534b; --look: #db6d28; --raw: #8b949e; --link: #db61a2;
+  --text: #3574f0; --chars: #3fb950; --any: #d29922; --choice: #a371f7; --group: #2aacb8; --danger: #e5534b; --look: #db6d28; --raw: #8b949e; --link: #db61a2; --comment: #8fb573;
   --fill: 0.16;
-  --piece-h: 31rem; /* the selected-piece pane: as tall as its tallest content (a named group, measured: 405px) */
+  --piece-h: 34rem; /* the selected-piece pane: as tall as its tallest content (a named group, measured: 405px) */
   color-scheme: dark;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px;
 }
 @media (prefers-color-scheme: light) {
   :root { --bg: #ffffff; --panel: #f6f8fa; --raised: #eaeef2; --fg: #1f2328; --muted: #59636e; --border: #d0d7de;
-    --track: #6e7781; --ghost: #b5bcc4; --fill: 0.12; color-scheme: light; }
+    --track: #6e7781; --ghost: #b5bcc4; --fill: 0.12; --comment: #4f7a35; color-scheme: light; }
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--fg); }
@@ -252,3 +252,7 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
 .rr-small { font-size: 0.8rem; padding: 0.15rem 0.5rem; }
 .rr-danger { color: var(--danger); }
 .rr-actions { border-top: 1px solid var(--border); padding-top: 0.45rem; }
+
+/* comments over pieces (from a verbose regex's # comments, or typed in the pane) */
+.rr-note { font: italic 11px system-ui, sans-serif; fill: var(--comment); pointer-events: none; }
+.rr-note-input { resize: vertical; min-height: 1.9rem; font-style: italic; }

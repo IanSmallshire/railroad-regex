@@ -981,3 +981,67 @@ def test_the_map_shows_for_a_big_diagram_and_moves_the_view(rr):
     assert view["y"] > b["y"] + b["height"] * 0.5                 # the outline moved down with it
     rr.get_by_test_id("rr-map-on").uncheck()
     expect(m).to_be_hidden()
+
+
+# --- comments from a verbose regex, shown over their pieces ------------------------------------------
+
+def notes_by_piece(rr, source):
+    return call(rr, """(() => { const r = RR.parse(args[0]), out = {};
+        RR.walk(r.pattern.items, (n) => { if (n.note) out[n.name || n.text || n.type] = n.note; });
+        out.START = r.pattern.startNote || null; out.END = r.pattern.endNote || null; return out; })()""", source)
+
+
+def test_each_comment_goes_on_the_piece_its_line_starts(rr):
+    assert notes_by_piece(rr, FORMAT_SPEC) == {
+        "group": "Optional non-capturing group (fill and alignment)",   # (?: … opens on its line
+        "fill": "Optional fill character (any character)",
+        "align": "Alignment character",
+        "alt": "Optional alternate form character (the hash symbol)",
+        "width": "Optional width specifier, can be zero but not have leading zeros",
+        "version_spec": "Optional version format specifier",
+        "START": "Start of string", "END": "End of string",             # ^ and $ are the start and end of the diagram
+    }                                                                   # ")?  # End of …": its group has a comment already
+
+
+def test_a_comment_line_of_its_own_goes_on_the_next_piece(rr):
+    assert notes_by_piece(rr, "# the prefix\nab-\n# then digits\n[0-9]+  # at least one\n") == {
+        "ab-": "the prefix", "chars": "then digits\nat least one", "START": None, "END": None}
+
+
+def test_a_closing_line_comment_goes_on_what_ends_there_if_it_has_none(rr):
+    assert notes_by_piece(rr, "x(?:\n  ab\n)?  # optional ab\n") == {"ab": "optional ab", "START": None, "END": None}
+    assert notes_by_piece(rr, "x(?:\n  ab\n  [0-9]\n)+  # repeated\n") == {"group": "repeated", "START": None, "END": None}
+
+
+def test_text_on_different_lines_of_a_verbose_regex_stays_apart(rr):
+    assert call(rr, "RR.parse(args[0]).pattern.items.map((n) => n.text)", "abc  # one\ndef  # two\n") == ["abc", "def"]
+    assert call(rr, "RR.toRegex(RR.parse(args[0]).pattern)", "abc  # one\ndef  # two\n") == "abcdef"
+
+
+def test_comments_are_drawn_over_their_pieces(rr):
+    decode(rr, FORMAT_SPEC)
+    notes = rr.get_by_test_id("rr-note")
+    expect(notes).to_have_count(8)
+    texts = [n.text_content() for n in notes.all()]
+    assert "# Alignment character" in texts and "# Start of string" in texts and "# End of string" in texts
+    # over its piece, not on it: the align comment is above the align group's frame, and within its width
+    align = rr.locator("[data-testid=rr-note][data-for]").filter(has_text="Alignment character").bounding_box()
+    frame = rr.get_by_test_id("rr-group").filter(has=rr.locator("text", has_text="saved as align")).locator("rect").first.bounding_box()
+    assert align["y"] + align["height"] <= frame["y"]
+    assert frame["x"] - 2 <= align["x"] and align["x"] + align["width"] <= frame["x"] + frame["width"] + 2
+
+
+def test_a_comment_can_be_typed_changed_and_cleared_in_the_pane(rr):
+    node(rr, "loc").click()
+    box = rr.get_by_test_id("rr-note-input")
+    expect(box).to_have_value("")
+    box.fill("the location")
+    expect(rr.get_by_test_id("rr-note")).to_have_text(["# the location"])
+    assert regex(rr) == "^loc-(?:abc|def)-[a-z]{4}$"                    # a comment does not change the regex
+    rr.reload()
+    rr.wait_for_selector("body[data-ready=true]")
+    expect(rr.get_by_test_id("rr-note")).to_have_text(["# the location"])  # kept with the pattern
+    node(rr, "loc").click()
+    expect(rr.get_by_test_id("rr-note-input")).to_have_value("the location")
+    rr.get_by_test_id("rr-note-input").fill("")
+    expect(rr.get_by_test_id("rr-note")).to_have_count(0)

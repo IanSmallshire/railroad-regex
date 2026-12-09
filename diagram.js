@@ -360,10 +360,48 @@
 
   /** One piece, with its bypass (optional) and loop (repeated). `room`: the most width it should take; groups and
       options inside it wrap to fit. */
+  // --- comments (from a verbose regex, or typed in the pane): a few lines in italics over their piece ---------
+  const NOTE_FONT = "italic 11px system-ui, sans-serif", NOTE_LH = 13, NOTE_W = 170;
+
+  /** A comment as lines of at most `width` (at least NOTE_W) units: { lines, w }. Each line of the comment starts "# ". */
+  function noteLines(text, width) {
+    const max = Math.max(NOTE_W, width), lines = [];
+    for (const para of String(text).split("\n")) {
+      let cur = "#";
+      for (const word of para.split(/\s+/).filter(Boolean)) {
+        const next = `${cur} ${word}`;
+        if (cur !== "#" && textWidth(next, NOTE_FONT) > max) { lines.push(cur); cur = word; } else cur = next;
+      }
+      lines.push(cur);
+    }
+    return { lines, w: Math.max(...lines.map((l) => textWidth(l, NOTE_FONT))) };
+  }
+
+  function drawNote(L, lines, x, top, anchor, id) {
+    L.labels.append(s("text", { class: "rr-note", "data-testid": "rr-note", "data-for": id, "text-anchor": anchor },
+      ...lines.map((l, k) => s("tspan", { x, y: top + NOTE_LH * (k + 1) - 2 }, l))));
+  }
+
+  /** A piece with its comment over it; the piece is centred if the comment is the wider. */
+  function withNote(core, n) {
+    const { lines, w: tw } = noteLines(n.note, core.w - 8);
+    const label = n.min === 0 && !RR.fixed(n) ? 12 : 0; // an "optional" label stands above its bypass line
+    const W = Math.max(core.w, tw + 8), extra = lines.length * NOTE_LH + 6 + label, dx = (W - core.w) / 2;
+    return {
+      w: W, up: core.up + extra, down: core.down,
+      render(L, x, y) {
+        if (dx) { line(L, x, y, x + dx); line(L, x + dx + core.w, y, x + W); }
+        core.render(L, x + dx, y);
+        drawNote(L, lines, x + W / 2, y - core.up - extra, "middle", n.id);
+      },
+    };
+  }
+
   function layoutNode(n, room) {
     // wrap only what does not fit as it is, from the outside in, so small groups deep inside stay on one line
     const natural = layoutPiece(n);
-    return room === undefined || natural.w <= room ? natural : layoutPiece(n, room);
+    const core = room === undefined || natural.w <= room ? natural : layoutPiece(n, room);
+    return n.note ? withNote(core, n) : core;
   }
 
   function layoutPiece(n, room) {
@@ -433,12 +471,17 @@
     const room = avail / MIN_SCALE - left - endW - MARGIN; // the track's width per row at the smallest size
     const parts = items.map((n) => layoutNode(n, room - 2 * GAP)); // a piece wider than a row wraps inside itself
     const spans = parts.length ? rows(parts, room) : [[0, 0]];
+    // comments on the start and the end (^ and $ of a verbose regex): over the first and the last row
+    const startNote = pattern.startNote ? noteLines(pattern.startNote, 0).lines : null;
+    const endNote = pattern.endNote ? noteLines(pattern.endNote, 0).lines : null;
+    const noteH = (ls) => (ls ? ls.length * NOTE_LH + 8 : 0);
     // each row: its width, room above and below, and where its track runs
     let y = MARGIN + 10;
     const lay = spans.map(([from, to], r) => {
       const ps = parts.slice(from, to);
       const w = GAP + ps.reduce((t, p) => t + p.w + GAP, 0);
-      const up = Math.max(10, ...ps.map((p) => p.up)) + (items.slice(from, to).some(hasRef) ? LINK : 0);
+      const up = Math.max(10, ...ps.map((p) => p.up)) + (items.slice(from, to).some(hasRef) ? LINK : 0) +
+        Math.max(r === 0 ? noteH(startNote) : 0, r === spans.length - 1 ? noteH(endNote) : 0);
       const down = Math.max(10, ...ps.map((p) => p.down));
       y += up + (r ? RETURN : 0);
       const row = { from, to, w: parts.length ? w : GAP * 1.4, up, down, y };
@@ -455,6 +498,7 @@
     svg.append(L.frames, L.lines, L.links, L.shapes, L.labels, L.plus);
     const y0 = lay[0].y;
     L.shapes.append(s("g", { class: "rr-end" }, s("circle", { cx: x0 + 8, cy: y0, r: 7 }), s("text", { x: x0 + 8, y: y0 - 14 }, "start")));
+    if (startNote) drawNote(L, startNote, x0, y0 - lay[0].up, "start", "start");
     line(L, x0 + 15, y0, left);
     lay.forEach((row, r) => {
       let cx = left;
@@ -487,6 +531,7 @@
         const xe = cx + endW - 8;
         L.shapes.append(s("g", { class: "rr-end" }, s("circle", { cx: xe, cy: row.y, r: 7, class: "rr-end-ring" }),
           s("circle", { cx: xe, cy: row.y, r: 3.5 }), s("text", { x: xe, y: row.y - 14 }, "end")));
+        if (endNote) drawNote(L, endNote, xe + 8, row.y - row.up, "end", "end");
       }
     });
     drawLinks(L, lay);
@@ -1058,6 +1103,11 @@
         h("small", {}, "Edit an option in the diagram: click its pieces, or its + to add more.")));
     }
     if (!RR.fixed(n)) body.push(repeatEditor(n));
+    body.push(h("div", { class: "rr-field" }, h("label", { for: "rr-note" }, "Comment"),
+      h("textarea", { id: "rr-note", rows: 2, spellcheck: true, class: "rr-note-input", "data-testid": "rr-note-input",
+        placeholder: "optional: shown over the piece",
+        oninput: (e) => change(() => { const v = e.target.value.trim(); if (v) n.note = e.target.value; else delete n.note; }, `note-${n.id}`) },
+      n.note || "")));
     const frag = RR.nodeRegex(n);
     body.push(h("div", { class: "rr-field" }, h("label", {}, "As regex"), h("code", { class: "rr-frag", "data-testid": "rr-fragment" }, frag || "(matches nothing yet)")));
     const titles = { text: "Text", chars: "Characters", any: "Any character", choice: "One of", group: n.look ? "Check" : n.name ? "Named group" : n.capture ? `Group ${nums.get(n.id) || ""} (captured)` : "Group",
