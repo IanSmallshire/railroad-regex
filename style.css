@@ -351,3 +351,4 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
 .rr-mini-struck::after { content: ""; position: absolute; left: -2px; right: -2px; top: 50%; border-top: 2px solid var(--danger); transform: rotate(-12deg); }
 .rr-mini-track { display: inline-block; width: 2.4rem; height: 0; border-top: 2px solid var(--muted); margin: 0.45rem 0; }
 .rr-icon-btn.rr-danger .rr-icon-caption { color: var(--danger); }
+.rr-mini-sel { box-shadow: 0 0 0 1.5px var(--accent); font-weight: 700; }

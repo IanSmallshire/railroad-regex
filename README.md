@@ -119,7 +119,7 @@ match highlights it in the diagram.
   - whether a repeat takes as few as possible;
   - its group name;
   - its **Comment**.
-- The buttons that change pieces (split, convert, merge, group, delete) each show a small example of what they do.
+- The buttons that change pieces (split, convert, merge, group, move, delete) each show a small example of what they do.
   Group, merge and delete are in the bottom row of the pane, drawn as before ↓ after.
 - **Right-click** a piece or a frame (or press the menu key on it) for a menu of what can be done with it: convert
   or split it, make it optional, repeat it or set it to once, group or ungroup it, add a comment, copy it as regex,

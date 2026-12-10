@@ -998,6 +998,9 @@
     del: (two) => ({ before: [h("span", { class: "rr-mini-struck" }, mini("text", "ab"), two ? mini("text", "cd") : null)], after: [h("span", { class: "rr-mini-track" })] }),
     text: () => ({ before: [mini("text", "ab"), mini("text", "cd")], after: [mini("text", "abcd")] }),
     chars: () => ({ before: [mini("letters", "a–z"), mini("digits", "0–9")], after: [mini("alnum", "a–z0–9")] }),
+    // the selected piece (outlined) swaps places with its neighbour
+    moveLeft: () => ({ before: [mini("text", "ab"), mini("text rr-mini-sel", "cd")], after: [mini("text rr-mini-sel", "cd"), mini("text", "ab")] }),
+    moveRight: () => ({ before: [mini("text rr-mini-sel", "ab"), mini("text", "cd")], after: [mini("text", "cd"), mini("text rr-mini-sel", "ab")] }),
   };
 
   /** The Text piece's Split and Convert to characters buttons follow what is typed. */
@@ -1471,9 +1474,9 @@
         h("span", { class: "rr-desc" }, RR.describeNode(n)),
         h("button", { type: "button", class: "rr-close", title: "Deselect (Esc)", onclick: () => select(null) }, "×")),
       h("div", { class: "rr-editor-body" }, ...body),
-      h("div", { class: "rr-row rr-actions" },
-        h("button", { type: "button", class: "rr-small", title: "Move left", disabled: at.index === 0, onclick: () => move(-1) }, "← Move"),
-        h("button", { type: "button", class: "rr-small", title: "Move right", disabled: at.index === at.list.length - 1, onclick: () => move(1) }, "Move →"),
+      h("div", { class: "rr-row rr-actions rr-icon-actions" },
+        iconButton("rr-move-left", "Move left", "swap it with the piece before it", () => move(-1), ICONS.moveLeft(), "move left", { disabled: at.index === 0 }),
+        iconButton("rr-move-right", "Move right", "swap it with the piece after it", () => move(1), ICONS.moveRight(), "move right", { disabled: at.index === at.list.length - 1 }),
         n.type === "group"
           ? iconButton("rr-ungroup", "Ungroup", "put its pieces back in line", ungroup, ICONS.ungroup(), "ungroup")
           : iconButton("rr-group-them", "Put in a group", "Shift+click another piece to group several", groupSelection, ICONS.group(), "group"),

@@ -1582,3 +1582,18 @@ def test_right_click_a_one_of_frame(rr):
     expect(rr.get_by_test_id("rr-context-menu")).to_contain_text("One of")
     rr.get_by_test_id("rr-ctx-chars").click()
     expect(rr.get_by_test_id("rr-regex")).to_have_text("x[a-z]{2}")
+
+
+def test_move_buttons_are_icons(rr):
+    decode(rr, "loc-01")
+    node(rr, "loc-01").click()
+    rr.get_by_test_id("rr-split-parts").click()
+    node(rr, "-").click()
+    left, right = rr.get_by_test_id("rr-move-left"), rr.get_by_test_id("rr-move-right")
+    expect(left).to_have_attribute("aria-label", "Move left")
+    expect(left.locator(".rr-mini-sel")).to_have_count(2)                # the moving piece, before and after
+    left.click()
+    expect(rr.get_by_test_id("rr-regex")).to_have_text("-loc01")
+    expect(rr.get_by_test_id("rr-move-left")).to_be_disabled()           # first now
+    rr.get_by_test_id("rr-move-right").click()
+    expect(rr.get_by_test_id("rr-regex")).to_have_text("loc-01")
