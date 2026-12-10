@@ -1,0 +1,3266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Railroad regex builder</title>
+  <!-- favicon: a railroad track with a piece and a bypass over it (in the page, so a downloaded copy keeps it) -->
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%232b2d30'/><path d='M8 20q3 0 3-3v-5q0-3 3-3h4q3 0 3 3v5q0 3 3 3' fill='none' stroke='%23a371f7' stroke-width='2.2'/><path d='M4 20H28' stroke='%238c8f96' stroke-width='2.2'/><rect x='10.5' y='15.5' width='11' height='9' rx='4.5' fill='%233574f0'/><circle cx='4.5' cy='20' r='2.6' fill='%23dfe1e5'/><circle cx='27.5' cy='20' r='2.6' fill='none' stroke='%23dfe1e5' stroke-width='1.6'/></svg>">
+  <style>
+:root {
+  --bg: #1e1f22; --panel: #2b2d30; --raised: #393b40; --fg: #dfe1e5; --muted: #9da0a8; --border: #43454a;
+  --track: #8c8f96; --ghost: #5a5d63; --accent: #3574f0;
+  --text: #3574f0; --chars: #3fb950; --any: #d29922; --choice: #a371f7; --group: #2aacb8; --danger: #e5534b; --look: #db6d28; --raw: #8b949e; --link: #db61a2; --comment: #8fb573;
+  --fill: 0.16;
+  --piece-h: 34rem; /* the selected-piece pane: as tall as its tallest content (a named group, measured: 405px) */
+  color-scheme: dark;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px;
+}
+@media (prefers-color-scheme: light) {
+  :root { --bg: #ffffff; --panel: #f6f8fa; --raised: #eaeef2; --fg: #1f2328; --muted: #59636e; --border: #d0d7de;
+    --track: #6e7781; --ghost: #b5bcc4; --fill: 0.12; --comment: #4f7a35; color-scheme: light; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); }
+button, select, input, textarea { font: inherit; color: var(--fg); background: var(--raised); border: 1px solid var(--border); border-radius: 5px; padding: 0.25rem 0.55rem; }
+button { cursor: pointer; }
+button:disabled { opacity: 0.45; cursor: default; }
+code, .rr-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+
+.rr-header { padding: 0.8rem 1.2rem 0.4rem; display: flex; align-items: flex-start; gap: 0.8rem; }
+.rr-logo { flex-shrink: 0; width: 44px; height: 44px; margin-top: 0.1rem; }
+.rr-header-text { flex: 1; min-width: 0; }
+.rr-version { font-size: 0.8rem; font-weight: 400; color: var(--muted); margin-left: 0.3rem; }
+.rr-download { margin-top: 0.1rem; }
+/* Help, top right: green, as in AzureAnon */
+.rr-help-tab { --help: #2f6b3f; background: var(--help); color: #e3f7e8; border: none; border-radius: 5px; font-weight: 600;
+  padding: 0.35rem 0.9rem; margin-top: 0.1rem; }
+.rr-help-tab:hover { background: #3a8250; }
+@media (prefers-color-scheme: light) { .rr-help-tab { background: #bfe6c9; color: #11401f; } .rr-help-tab:hover { background: #a6dbb4; } }
+.rr-header h1 { margin: 0; font-size: 1.25rem; }
+.rr-header p { margin: 0.3rem 0 0.6rem; color: var(--muted); }
+.rr-row { display: flex; gap: 0.4rem; align-items: center; flex-wrap: wrap; }
+.rr-spacer { flex: 1; }
+
+main { padding: 0 1.2rem 2rem; }
+/* --- the layout ---------------------------------------------------------------------------------
+   start    | values or a regex
+   piece    | diagram
+   regex    |
+   tabs     |          (examples / try your own)
+   Each column scrolls on its own; the page itself does not. On a narrow screen it is one column and the page scrolls. */
+body { height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+.rr-header { flex-shrink: 0; }
+.rr-layout { flex: 1; min-height: 0; padding-bottom: 0; display: grid; grid-template-columns: var(--left-w, 360px) 0.8rem minmax(0, 1fr);
+  grid-template-areas: "left split right"; }
+.rr-col { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 0.8rem; padding-bottom: 1.2rem; scrollbar-gutter: stable; }
+.rr-col > * { flex-shrink: 0; }
+.rr-col-left { grid-area: left; }
+.rr-col-right { grid-area: right; }
+/* the diagram fills the rest of its column and has its own view: scroll, drag to pan, zoom */
+.rr-col-right > .rr-area-diagram { flex: 1 1 0; min-height: 22rem; }
+/* the divider between the columns: drag it (or use the arrow keys); double-click puts it back */
+.rr-splitter { grid-area: split; align-self: stretch; cursor: col-resize; position: relative; touch-action: none; }
+.rr-splitter::after { content: ""; position: absolute; top: 0; bottom: 0; left: calc(50% - 1.5px); width: 3px; border-radius: 2px;
+  background: transparent; transition: background 0.15s; }
+.rr-splitter:hover::after, .rr-splitter:focus-visible::after, .rr-splitter.rr-dragging-split::after { background: var(--accent); }
+.rr-splitter:focus { outline: none; }
+body.rr-resizing { cursor: col-resize; user-select: none; }
+.rr-area-piece { height: var(--piece-h); }
+@media (max-width: 860px) {
+  body { height: auto; overflow: visible; display: block; }
+  .rr-layout { padding-bottom: 2rem; grid-template-columns: minmax(0, 1fr); gap: 0.8rem 0;
+    grid-template-areas: "menu" "input" "diagram" "piece" "regex" "tabs"; }
+  .rr-col { display: contents; }
+  .rr-splitter { display: none; }
+  .rr-area-menu { grid-area: menu; } .rr-area-input { grid-area: input; } .rr-area-piece { grid-area: piece; height: auto; }
+  .rr-area-diagram { grid-area: diagram; } .rr-canvas { max-height: 75vh; } .rr-area-regex { grid-area: regex; } .rr-area-tabs { grid-area: tabs; }
+}
+.rr-pane { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 0 0.8rem 0.7rem;
+  display: flex; flex-direction: column; gap: 0.45rem; min-width: 0; position: relative; }
+.rr-pane > h2 { margin: 0 -0.8rem; padding: 0.35rem 0.8rem; border-bottom: 1px solid var(--border); border-radius: 8px 8px 0 0;
+  background: var(--raised); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.rr-pane h3 { margin: 0.3rem 0 0; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.rr-area-menu > button, .rr-area-menu > select { width: 100%; text-align: left; }
+.rr-undo-row > button { flex: 1; }
+.rr-area-input textarea { min-height: 4.2rem; }
+.rr-area-input .rr-notes { max-height: 6rem; overflow-y: auto; }
+#rr-inputSame { max-height: 3.2rem; overflow-y: auto; overflow-wrap: anywhere; }   /* a long regex written back: scrolls, the diagram keeps its room */
+.rr-area-piece .rr-editor { flex: 1; min-height: 0; overflow-y: auto; }
+.rr-area-diagram .rr-canvas { flex: 1; min-height: 0; }
+/* tabs */
+.rr-tabs { display: flex; align-items: center; gap: 0.2rem; margin: 0 -0.8rem; padding: 0.3rem 0.8rem 0; border-bottom: 1px solid var(--border);
+  background: var(--raised); border-radius: 8px 8px 0 0; }
+.rr-tabs [role=tab] { border: 1px solid transparent; border-bottom: none; border-radius: 6px 6px 0 0; background: none; color: var(--muted);
+  padding: 0.3rem 0.8rem; margin-bottom: -1px; }
+.rr-tabs [role=tab][aria-selected=true] { background: var(--panel); border-color: var(--border); color: var(--fg); font-weight: 600; }
+.rr-tabs small { font-size: 0.75rem; }
+[role=tabpanel] { display: flex; flex-direction: column; gap: 0.45rem; padding-top: 0.3rem; }
+[role=tabpanel][hidden] { display: none; }
+/* section colours: a top-level piece, its strip in the diagram, its part of the regex and what it matched */
+.rr-sec-0 { --sec: #4e9cf5; } .rr-sec-1 { --sec: #e0823d; } .rr-sec-2 { --sec: #57ab5a; } .rr-sec-3 { --sec: #c678dd; }
+.rr-sec-4 { --sec: #d4b13f; } .rr-sec-5 { --sec: #3fb6b2; } .rr-sec-6 { --sec: #e06c9f; } .rr-sec-7 { --sec: #8f9cf0; }
+.rr-strip { fill: var(--sec); opacity: 0.8; }
+.rr-strip.rr-sec-on { opacity: 1; height: 6px; }
+span.rr-sec { background: color-mix(in srgb, var(--sec) 22%, transparent); border-bottom: 2px solid var(--sec); border-radius: 2px; }
+span.rr-sec.rr-sec-on { background: color-mix(in srgb, var(--sec) 45%, transparent); }
+.rr-regex span.rr-sec { background: none; border-bottom-width: 3px; padding-bottom: 1px; }
+.rr-regex span.rr-sec.rr-sec-on { background: color-mix(in srgb, var(--sec) 25%, transparent); }
+.rr-node.rr-sec-on rect, .rr-choice.rr-sec-on .rr-choice-frame { stroke-width: 3.5; filter: drop-shadow(0 0 5px var(--accent)); }
+.rr-outside { color: var(--muted); }
+/* regex syntax colours */
+.rr-regex-box { display: flex; gap: 0.4rem; align-items: flex-start; }
+.rr-regex { line-height: 1.9; }
+.rr-tok-lit { color: var(--fg); }
+.rr-tok-esc { color: #d29922; }
+.rr-tok-class { color: #3fb950; }
+.rr-tok-quant { color: #c678dd; font-weight: 600; }
+.rr-tok-group { color: #6cb6ff; font-weight: 600; }
+.rr-tok-alt { color: #e5534b; font-weight: 600; }
+.rr-tok-anchor { color: var(--muted); font-weight: 700; }
+.rr-tok-any { color: #db6d28; font-weight: 600; }
+@media (prefers-color-scheme: light) {
+  .rr-tok-esc { color: #9a6700; } .rr-tok-class { color: #1a7f37; } .rr-tok-quant { color: #8250df; }
+  .rr-tok-group { color: #0969da; } .rr-tok-any { color: #bc4c00; }
+}
+.rr-canvas { overflow: auto; min-height: 120px; border-radius: 4px; }
+.rr-canvas:focus-visible { outline: 2px solid var(--accent); }
+.rr-canvas svg { display: block; flex-shrink: 0; user-select: none; } /* never squeezed: the diagram wraps or scrolls instead */
+.rr-canvas.rr-panning, .rr-canvas.rr-panning * { cursor: grabbing !important; }
+.rr-view-bar { gap: 0.3rem; }
+.rr-view-bar .rr-hint { font-size: 0.75rem; margin-left: 0.4rem; }
+.rr-zoom-level { min-width: 3.2rem; text-align: center; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 0.8rem; }
+/* the map: the whole diagram, small, with the part in view outlined */
+.rr-minimap { position: absolute; right: 1.3rem; bottom: 1.2rem; background: var(--panel); border: 1px solid var(--border); border-radius: 6px;
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.3); padding: 4px; cursor: pointer; touch-action: none; opacity: 0.92; }
+.rr-minimap svg { display: block; }
+.rr-minimap .rr-plus, .rr-minimap .rr-add-option, .rr-minimap text { display: none; }
+.rr-minimap-view { fill: color-mix(in srgb, var(--accent) 14%, transparent); stroke: var(--accent); vector-effect: non-scaling-stroke; stroke-width: 1.5; }
+.rr-notes .rr-note-key { color: var(--fg); font-weight: 600; }
+.rr-notes { margin: 0; padding-left: 1.1rem; color: var(--muted); font-size: 0.85rem; }
+.rr-pane p { margin: 0; line-height: 1.5; }
+.rr-regex { flex: 1; padding: 0.4rem 0.5rem; background: var(--bg); border-radius: 5px; word-break: break-all; }
+.rr-check { display: flex; gap: 0.4rem; align-items: center; }
+.rr-extra { width: 11rem; font-family: ui-monospace, monospace; }
+small { color: var(--muted); }
+.rr-error { color: var(--danger); }
+.rr-examples { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 0.25rem; } /* one per line */
+.rr-examples li { background: var(--bg); padding: 0.15rem 0.5rem; border-radius: 4px; max-width: 100%; overflow-wrap: anywhere; }
+.rr-examples li.rr-bad { outline: 1px solid var(--danger); }
+textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; }
+.rr-try { list-style: none; margin: 0; padding: 0; }
+.rr-try li { display: flex; gap: 0.5rem; padding: 0.1rem 0; }
+.rr-try .rr-yes .rr-tick { color: var(--chars); }
+.rr-try .rr-no .rr-tick { color: var(--danger); }
+.rr-try mark { background: color-mix(in srgb, var(--chars) 35%, transparent); color: inherit; border-radius: 2px; }
+
+/* --- diagram --- */
+.rr-track { fill: none; stroke: var(--track); stroke-width: 2; }
+.rr-ghost { stroke: var(--ghost); stroke-dasharray: 4 4; }
+.rr-bypass, .rr-loop { stroke-width: 1.6; }
+.rr-arrowhead { fill: none; stroke: var(--track); stroke-width: 1.6; }
+.rr-end circle { fill: var(--track); }
+.rr-end circle.rr-end-ring { fill: none; stroke: var(--track); stroke-width: 2; }
+.rr-end text, .rr-repeat, .rr-choice-tab { fill: var(--muted); font-size: 11px; text-anchor: middle; }
+.rr-choice-tab { text-anchor: start; font-weight: 600; cursor: pointer; }
+.rr-node { cursor: pointer; }
+.rr-node rect { stroke-width: 2; }
+.rr-node text { fill: var(--fg); font-size: 13px; text-anchor: middle; pointer-events: none; }
+.rr-text rect { stroke: var(--text); fill: color-mix(in srgb, var(--text) calc(var(--fill) * 100%), var(--panel)); }
+.rr-chars rect { stroke: var(--chars); fill: color-mix(in srgb, var(--chars) calc(var(--fill) * 100%), var(--panel)); }
+.rr-any rect { stroke: var(--any); stroke-dasharray: 5 3; fill: color-mix(in srgb, var(--any) calc(var(--fill) * 100%), var(--panel)); }
+.rr-empty text { fill: var(--muted); font-style: italic; }
+.rr-node:hover rect, .rr-node:focus-visible rect { stroke-width: 3; }
+.rr-selected rect { stroke-width: 3.5; filter: drop-shadow(0 0 4px var(--accent)); }
+.rr-node:focus { outline: none; }
+.rr-choice-frame { fill: color-mix(in srgb, var(--choice) 6%, transparent); stroke: var(--choice); stroke-opacity: 0.55; stroke-dasharray: 3 3; cursor: pointer; }
+.rr-choice.rr-selected .rr-choice-frame { stroke-opacity: 1; stroke-dasharray: none; stroke-width: 2; }
+.rr-choice:focus { outline: none; }
+.rr-group .rr-choice-frame { fill: color-mix(in srgb, var(--group) 6%, transparent); stroke: var(--group); }
+.rr-group .rr-choice-tab { fill: var(--group); }
+.rr-named .rr-choice-frame { stroke-dasharray: none; stroke-opacity: 0.9; fill: color-mix(in srgb, var(--group) 10%, transparent); }
+.rr-look .rr-choice-frame { fill: color-mix(in srgb, var(--look) 7%, transparent); stroke: var(--look); stroke-dasharray: 6 4; }
+.rr-look .rr-choice-tab { fill: var(--look); }
+.rr-edge rect { stroke: var(--raw); stroke-width: 2; fill: var(--panel); }
+.rr-edge text { fill: var(--muted); font-style: italic; }
+/* "same text again": dotted like the group it repeats, with a dotted line back to it */
+.rr-ref rect { stroke: var(--link); stroke-dasharray: 2 3; fill: color-mix(in srgb, var(--link) 14%, var(--panel)); }
+.rr-ref.rr-broken rect { stroke: var(--danger); }
+.rr-linked .rr-choice-frame { stroke: var(--link); stroke-dasharray: 2 3; stroke-opacity: 1; stroke-width: 1.5;
+  fill: color-mix(in srgb, var(--link) 10%, transparent); }
+.rr-linked .rr-choice-tab { fill: var(--link); }
+.rr-link-line { fill: none; stroke: var(--link); stroke-width: 1.5; stroke-dasharray: 2 3; }
+.rr-link-end { fill: var(--link); }
+.rr-link-label { fill: var(--link); font-size: 10.5px; text-anchor: middle; font-style: italic; }
+.rr-raw rect { stroke: var(--raw); fill: color-mix(in srgb, var(--raw) calc(var(--fill) * 100%), var(--panel)); }
+.rr-chars.rr-not rect { stroke-dasharray: 4 3; stroke: var(--danger); }
+.rr-kind-raw { border-color: var(--raw); }
+.rr-mono-input { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.rr-invalid { border-color: var(--danger) !important; }
+.rr-plus { cursor: pointer; }
+.rr-plus circle { fill: var(--panel); stroke: var(--ghost); stroke-width: 1.5; }
+.rr-plus path { stroke: var(--ghost); stroke-width: 1.8; }
+.rr-plus:hover circle, .rr-plus:focus-visible circle { stroke: var(--accent); fill: var(--accent); }
+.rr-plus:hover path, .rr-plus:focus-visible path { stroke: #fff; }
+.rr-plus:focus { outline: none; }
+.rr-remove-option { cursor: pointer; }
+.rr-remove-option circle { fill: var(--panel); stroke: color-mix(in srgb, var(--danger) 55%, transparent); stroke-width: 1.5; }
+.rr-remove-option path { stroke: color-mix(in srgb, var(--danger) 70%, transparent); stroke-width: 2; stroke-linecap: round; }
+.rr-remove-empty circle { stroke: var(--danger); }
+.rr-remove-empty path { stroke: var(--danger); }
+.rr-remove-option:hover circle, .rr-remove-option:focus-visible circle { fill: var(--danger); stroke: var(--danger); }
+.rr-remove-option:hover path, .rr-remove-option:focus-visible path { stroke: #fff; }
+.rr-remove-option:focus { outline: none; }
+.rr-add-option { cursor: pointer; }
+.rr-add-option rect { fill: var(--panel); stroke: var(--ghost); stroke-dasharray: 3 3; }
+.rr-add-option text { fill: var(--muted); font-size: 11px; text-anchor: middle; }
+.rr-add-option:hover rect, .rr-add-option:focus-visible rect { stroke: var(--choice); stroke-dasharray: none; }
+.rr-add-option:focus { outline: none; }
+
+/* --- popups --- */
+.rr-menu { position: absolute; z-index: 10; background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35); padding: 0.5rem; display: flex; flex-direction: column; gap: 0.2rem; width: 24rem; }
+.rr-menu-title { font-size: 0.75rem; color: var(--muted); padding: 0 0.3rem; }
+.rr-menu button { text-align: left; border: none; background: none; display: flex; align-items: center; gap: 0.7rem; padding: 0.35rem 0.5rem; }
+.rr-menu-words { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.rr-menu .rr-menu-words > span { font-size: 0.78rem; color: var(--muted); }
+.rr-sample { flex-shrink: 0; overflow: visible; }
+.rr-sample .rr-node { cursor: inherit; }
+.rr-menu-line { border: none; border-top: 1px solid var(--border); margin: 0.25rem 0.2rem; }
+.rr-menu button:hover, .rr-menu button:focus-visible { background: var(--raised); outline: none; }
+/* --- the in-page question (Remove this option?) --- */
+.rr-ask { background: var(--panel); color: inherit; border: 1px solid var(--border); border-radius: 10px; padding: 1rem 1.1rem;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.4); max-width: 26rem; }
+.rr-ask::backdrop { background: rgba(0, 0, 0, 0.35); }
+.rr-ask-q { margin: 0 0 0.4rem; font-weight: 600; }
+.rr-ask-detail { margin: 0 0 0.9rem; color: var(--muted); font-size: 0.85rem; }
+.rr-ask-buttons { display: flex; justify-content: flex-end; gap: 0.5rem; }
+.rr-ask-yes { background: var(--danger); border-color: var(--danger); color: #fff; }
+/* --- the selected-piece pane: a label column and a value column --- */
+.rr-editor { display: flex; flex-direction: column; gap: 0.55rem; }
+.rr-editor-head { display: flex; gap: 0.5rem; align-items: baseline; }
+.rr-kind { padding: 0 0.45rem; border-radius: 4px; border-left: 3px solid var(--choice); }
+.rr-kind-text { border-color: var(--text); } .rr-kind-chars { border-color: var(--chars); } .rr-kind-any { border-color: var(--any); } .rr-kind-group { border-color: var(--group); }
+.rr-kind-edge { border-color: var(--raw); } .rr-kind-ref { border-color: var(--link); } .rr-kind-raw { border-color: var(--raw); }
+.rr-editor-body { display: grid; grid-template-columns: minmax(4.5rem, max-content) minmax(0, 1fr); gap: 0.55rem 0.8rem; align-items: start; }
+.rr-editor-body > * { grid-column: 1 / -1; }
+.rr-editor-body > .rr-field { display: grid; grid-template-columns: subgrid; row-gap: 0.3rem; align-items: center; }
+.rr-editor-body > .rr-field > :first-child { grid-column: 1; max-width: 8rem; }
+.rr-editor-body > .rr-field > :not(:first-child) { grid-column: 2; min-width: 0; }
+.rr-editor-body > .rr-field > small { color: var(--muted); }
+.rr-editor-body > .rr-field > input[type=text] { width: 100%; box-sizing: border-box; }
+.rr-editor-body input[type=text] { line-height: 1.5; }                 /* room for _ */
+.rr-editor-body .rr-check input[type=text] { flex: 1; min-width: 0; }
+.rr-editor-body .rr-check { white-space: nowrap; }
+.rr-editor-body .rr-nowrap { flex-wrap: wrap; white-space: normal; }
+.rr-editor-body > .rr-hint { font-size: 0.85rem; }
+.rr-desc { flex: 1; color: var(--muted); font-size: 0.8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rr-close { border: none; background: none; font-size: 1.1rem; padding: 0 0.3rem; }
+.rr-field { display: flex; flex-direction: column; gap: 0.25rem; }
+.rr-field > label { font-size: 0.78rem; color: var(--muted); }
+.rr-field input[type=text] { font-family: ui-monospace, monospace; }
+.rr-num { width: 4.2rem; }
+.rr-nowrap { flex-wrap: nowrap; white-space: nowrap; }
+.rr-editor select { max-width: 100%; }
+.rr-frag { overflow-wrap: anywhere; }
+.rr-hint { margin: 0; color: var(--muted); }
+.rr-frag { padding: 0.25rem 0.4rem; background: var(--bg); border-radius: 4px; }
+.rr-options { margin: 0; padding-left: 1.4rem; }
+.rr-options li { display: flex; justify-content: space-between; gap: 0.4rem; align-items: center; }
+.rr-small { font-size: 0.8rem; padding: 0.15rem 0.5rem; }
+.rr-danger { color: var(--danger); }
+.rr-actions { border-top: 1px solid var(--border); padding-top: 0.45rem; }
+
+/* comments over pieces (from a verbose regex's # comments, or typed in the pane) */
+.rr-note { font: italic 11px system-ui, sans-serif; fill: var(--comment); pointer-events: none; }
+.rr-note-input { resize: vertical; min-height: 1.9rem; font-style: italic; }
+
+/* About & help */
+.rr-about { background: var(--panel); color: inherit; border: 1px solid var(--border); border-radius: 10px; padding: 1rem 1.4rem;
+  width: min(46rem, calc(100vw - 2rem)); max-height: calc(100vh - 3rem); line-height: 1.5; }
+.rr-about::backdrop { background: rgba(0, 0, 0, 0.45); }
+.rr-about h2 { margin: 0 0 0.6rem; font-size: 1.1rem; }
+.rr-about h3 { margin: 1rem 0 0.3rem; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.rr-about p, .rr-about ol { margin: 0.3rem 0; }
+.rr-about li { margin: 0.25rem 0; }
+.rr-about a { color: var(--accent); }
+.rr-about-facts { display: grid; grid-template-columns: max-content 1fr; gap: 0.2rem 1rem; margin: 0.6rem 0; }
+.rr-about-facts dt { color: var(--muted); }
+.rr-about-facts dd { margin: 0; }
+.rr-about-close { background: var(--accent); border-color: var(--accent); color: #fff; padding: 0.3rem 1.2rem; }
+
+/* examples and Try your own with capture groups: a table, the value then what each group captured */
+.rr-cap-wrap { overflow-x: auto; max-width: 100%; }
+.rr-cap-table { border-collapse: separate; border-spacing: 0 0.25rem; font-size: 0.85rem; }
+.rr-cap-table th { text-align: left; font-weight: 600; font-size: 0.75rem; color: var(--muted); padding: 0 0.5rem; white-space: nowrap; }
+.rr-cap-table td { background: var(--bg); padding: 0.15rem 0.5rem; vertical-align: top; overflow-wrap: anywhere; }
+.rr-cap-table td:first-child { border-radius: 4px 0 0 4px; }
+.rr-cap-table td:last-child { border-radius: 0 4px 4px 0; }
+.rr-cap-table td.rr-cap { border-left: 1px solid var(--border); color: var(--group); min-width: 3rem; }
+.rr-cap-table .rr-cap-none { color: var(--muted); font-style: italic; }
+.rr-cap-table tr.rr-bad td { box-shadow: inset 0 1px 0 var(--danger), inset 0 -1px 0 var(--danger); }
+.rr-try-table .rr-yes .rr-tick { color: var(--chars); }
+.rr-try-table .rr-no .rr-tick { color: var(--danger); }
+.rr-cap-table th .rr-cap-num { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--group); }
+.rr-cap-table th.rr-cap-plain { font-style: italic; font-weight: 400; }
+.rr-cap-table td.rr-cap-plain-cell { color: var(--fg); }
+.rr-check[hidden] { display: none; }
+.rr-small-check { font-size: 0.8rem; color: var(--muted); }
+
+/* the verbose form under the regex */
+.rr-verbose-box summary { cursor: pointer; list-style-position: outside; margin-left: 1rem; }
+.rr-verbose-box summary h3 { display: inline; }
+.rr-verbose { flex: 1; min-width: 0; margin: 0.3rem 0 0; padding: 0.4rem 0.5rem; background: var(--bg); border-radius: 5px;
+  font: 0.75rem/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow: auto; max-height: 24rem; white-space: pre; }
+.rr-vcomment { color: var(--comment); font-style: italic; }
+.rr-buttons-col { display: flex; flex-direction: column; gap: 0.3rem; }
+.rr-verbose-dialog { width: min(76rem, calc(100vw - 2rem)); }
+.rr-verbose-dialog .rr-verbose { max-height: calc(100vh - 12rem); font-size: 0.8rem; margin-bottom: 0.8rem; }
+.rr-svg-dialog { width: min(34rem, calc(100vw - 2rem)); }
+.rr-svg-form { display: flex; flex-direction: column; gap: 0.5rem; }
+.rr-svg-form input[type=number] { width: 6rem; }
+.rr-svg-summary { margin: 0.2rem 0; font-weight: 600; }
+
+</style>
+  <script>
+/* Railroad regex builder: the model and everything computed from it (no DOM).
+
+   A pattern is a sequence of pieces. Each piece:
+     { id, type: "text" | "choice" | "group" | "chars" | "any" | "raw", min, max (null = no limit), ... }
+       text:   { text }                                  exact characters
+       choice: { options: [sequence, ...] }              one of several sequences (an empty one = may be left out)
+       group:  { items: sequence, name?, look? }         several pieces treated as one, e.g. to repeat them together;
+                                                         name: a named capture (?<name>…); look: a check that matches
+                                                         no characters: "ahead" (?=…), "notAhead" (?!…),
+                                                         "behind" (?<=…), "notBehind" (?<!…)
+       chars:  { lower, upper, digits, extra, not? }     one character from these sets, e.g. [a-z0-9_-]; not: [^…]
+       any:    {}                                        any single character
+       raw:    { re }                                    regex kept as written (\b, back references …)
+   The whole pattern: { items: sequence, whole: bool (match the whole value), name: "" (optional capture name) } */
+(function (RR) {
+  "use strict";
+
+  RR.VERSION = "0.1.0"; // keep in step with pyproject.toml (a test checks)
+
+  let nextId = 1;
+  RR.newId = () => `n${nextId++}`;
+  RR.syncIds = (pattern) => walk(pattern.items, (n) => { const k = +String(n.id).slice(1); if (k >= nextId) nextId = k + 1; });
+
+  RR.make = function (type, fields) {
+    if (type === "check") return RR.make("group", Object.assign({ look: "ahead" }, fields || {}));
+    const base = { id: RR.newId(), type, min: 1, max: 1 };
+    if (type === "edge") base.at = "start";
+    if (type === "text") base.text = "";
+    if (type === "choice") base.options = [[RR.make("text")], [RR.make("text")]];
+    if (type === "group") base.items = [];
+    if (type === "chars") Object.assign(base, { lower: true, upper: false, digits: false, extra: "" });
+    return Object.assign(base, fields || {});
+  };
+
+  function walk(items, fn) {
+    for (const n of items) {
+      fn(n);
+      if (n.type === "choice") n.options.forEach((o) => walk(o, fn));
+      if (n.type === "group") walk(n.items, fn);
+    }
+  }
+  RR.walk = walk;
+
+  /** {node, list, index} for a piece id: the sequence holding it and where. */
+  RR.find = function (items, id) {
+    for (let i = 0; i < items.length; i++) {
+      const n = items[i];
+      if (n.id === id) return { node: n, list: items, index: i };
+      if (n.type === "choice") for (const o of n.options) { const r = RR.find(o, id); if (r) return r; }
+      if (n.type === "group") { const r = RR.find(n.items, id); if (r) return r; }
+    }
+    return null;
+  };
+
+  // --- regex ---------------------------------------------------------------------------------
+  const escText = (s) => s.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
+  const CTRL = { "\t": "\\t", "\n": "\\n", "\r": "\\r", "\f": "\\f", "\v": "\\v" };
+  const escClass = (s) => s.replace(/[\\\]^[-]/g, "\\$&").replace(/[\t\n\r\f\v]/g, (c) => CTRL[c]);
+  /** Places that match no characters: the start or end of the text, a word boundary. */
+  RR.EDGES = { start: ["^", "the start of the text", "start of text"], end: ["$", "the end of the text", "end of text"],
+    word: ["\\b", "a word boundary", "word edge"], notWord: ["\\B", "not a word boundary", "not a word edge"] };
+  /** Pieces that are never repeated: checks and edges. */
+  RR.fixed = (n) => n.type === "edge" || (n.type === "group" && !!n.look);
+  RR.LOOKS = { ahead: ["(?=", "followed by"], notAhead: ["(?!", "not followed by"], behind: ["(?<=", "just after"], notBehind: ["(?<!", "not just after"] };
+
+  RR.quantifier = function (min, max) {
+    if (min === 1 && max === 1) return "";
+    if (min === 0 && max === 1) return "?";
+    if (min === 0 && max === null) return "*";
+    if (min === 1 && max === null) return "+";
+    if (max === null) return `{${min},}`;
+    if (min === max) return `{${min}}`;
+    return `{${min},${max}}`;
+  };
+
+  const WHITE = " \t\n\r\f\v";
+
+  /** "abcdefxyz-" -> ["a-f", "x", "y", "z", "-"]: runs of 3 or more letters or digits in a row as a range. */
+  RR.spans = function (extra) {
+    const chars = Array.from(new Set(Array.from(extra || "")));
+    const out = [];
+    for (let k = 0; k < chars.length;) {
+      let j = k;
+      const alnum = /[A-Za-z0-9]/.test(chars[k]);
+      while (alnum && j + 1 < chars.length && chars[j + 1].charCodeAt(0) === chars[j].charCodeAt(0) + 1 && /[A-Za-z0-9]/.test(chars[j + 1])) j++;
+      if (j - k >= 2) { out.push({ from: chars[k], to: chars[j] }); k = j + 1; }
+      else { out.push({ ch: chars[k] }); k++; }
+    }
+    return out;
+  };
+
+  function charClass(n) {
+    const parts = [];
+    let extra = Array.from(new Set(Array.from(n.extra || ""))).join("");
+    if (Array.from(WHITE).every((c) => extra.includes(c)) && (extra.length > WHITE.length || n.lower || n.upper || n.digits || n.not)) {
+      parts.push("\\s"); extra = Array.from(extra).filter((c) => !WHITE.includes(c)).join("");
+    }
+    if (n.lower && n.upper && n.digits && extra.includes("_")) { parts.push("\\w"); extra = extra.replace("_", ""); }
+    else {
+      if (n.lower) parts.push("a-z");
+      if (n.upper) parts.push("A-Z");
+      if (n.digits) parts.push("0-9");
+    }
+    const hat = n.not ? "^" : "";
+    if (!parts.length && extra === WHITE && !n.not) return "\\s";
+    if (!parts.length && extra.length === 1 && !n.not) return escText(extra).replace(/[\t\n\r\f\v]/g, (c) => CTRL[c]); // one character needs no class
+    if (!parts.length && !extra) return n.not ? "[^]" : "(?!)"; // anything / nothing
+    // a "-" last needs no escape: [\w.@-]
+    const dash = extra.includes("-") ? "-" : "";
+    const rest = RR.spans(extra.replace("-", "")).map((x) => (x.ch ? escClass(x.ch) : `${x.from}-${x.to}`)).join("");
+    return `[${hat}${parts.join("")}${rest}${dash}]`;
+  }
+
+  // One character, an escaped character, a class or a group: a quantifier can follow it directly.
+  const ATOMIC = /^(?:\\.|[^\\[\](){}|?*+^$]|\[(?:\\.|[^\]\\])*\]|\((?:\?:)?[^()]*\))$/;
+
+  // Capture groups are numbered in the order they open; a "same text again" piece points at one by id. While the regex
+  // is written, `numbers` holds the numbers (id -> n); in `named` mode (for colouring) every capture gets a name.
+  let numbers = new Map(), named = false, targets = null;
+  /** The group a "same text again" piece points at (in the pattern last written out), or null if it has gone. */
+  function refTarget(n) {
+    if (!targets) return null;
+    if (targets.name && n.to === "pattern") return { id: "pattern", name: targets.name };
+    const at = RR.find(targets.items, n.to);
+    return at && at.node.type === "group" && !at.node.look && (at.node.name || at.node.capture) ? at.node : null;
+  }
+  RR.refTarget = (pattern, n) => { const keep = targets; targets = pattern; const t = refTarget(n); targets = keep; return t; };
+  RR.captures = function (pattern) {
+    const out = [];
+    walk(pattern.items, (n) => { if (n.type === "group" && !n.look && (n.name || n.capture)) out.push(n); });
+    return out;
+  };
+  function number(pattern) {
+    numbers = new Map();
+    RR.captures(pattern).forEach((n, i) => numbers.set(n.id, i + 1 + (pattern.name ? 1 : 0)));
+    return numbers;
+  }
+  RR.numbers = (pattern) => new Map(number(pattern));
+  const SECTION_NAME = (id) => `rr_c${id}`;
+  const SPY_NAME = (id) => `rr_g${id}`;
+  let spy = false, lookDepth = 0; // RR.spyRegex: every group not in a check is captured too
+
+  /** {re, atomic}: atomic means a quantifier can follow it directly. */
+  function core(n) {
+    if (n.type === "text") {
+      const re = escText(n.text || "");
+      return { re, atomic: ATOMIC.test(re) };
+    }
+    if (n.type === "chars") return { re: charClass(n), atomic: true };
+    if (n.type === "any") return { re: ".", atomic: true };
+    if (n.type === "raw") return { re: n.re || "", atomic: ATOMIC.test(n.re || "") };
+    if (n.type === "edge") return { re: (RR.EDGES[n.at] || RR.EDGES.start)[0], atomic: true };
+    if (n.type === "ref") {
+      const target = refTarget(n);
+      if (!target) return { re: "", atomic: true };
+      if (target.name) return { re: `\\k<${target.name}>`, atomic: true };
+      if (named) return { re: `\\k<${SECTION_NAME(target.id)}>`, atomic: true };
+      return { re: `\\${numbers.get(target.id) || 1}`, atomic: true };
+    }
+    if (n.type === "group") {
+      if (n.look) lookDepth++;
+      let re;
+      try { re = RR.toRegexBody(n.items); } finally { if (n.look) lookDepth--; }
+      if (n.look && RR.LOOKS[n.look]) return { re: `${RR.LOOKS[n.look][0]}${re})`, atomic: true };
+      if (n.name) return { re: `(?<${n.name}>${re})`, atomic: true };
+      if (n.capture) return { re: named ? `(?<${SECTION_NAME(n.id)}>${re})` : `(${re})`, atomic: true };
+      return { re, atomic: ATOMIC.test(re) };
+    }
+    const alts = n.options.map(RR.toRegexBody);
+    const filled = alts.filter((a) => a !== "");
+    if (!filled.length) return { re: "", atomic: true };
+    if (filled.length === 1) return { re: filled[0], atomic: ATOMIC.test(filled[0]) };
+    return { re: `(?:${filled.join("|")})`, atomic: true };
+  }
+
+  /** The repeat a piece really has: a choice with an empty option can be left out. */
+  RR.effectiveRepeat = function (n) {
+    const leftOut = n.type === "choice" && n.options.some((o) => RR.toRegexBody(o) === "");
+    return { min: leftOut ? 0 : n.min, max: n.max };
+  };
+
+  RR.nodeRegex = function (n) {
+    const c = core(n);
+    if (c.re === "") return "";
+    if (RR.fixed(n)) return c.re; // a check or an edge is not repeated
+    const { min, max } = RR.effectiveRepeat(n);
+    const q = RR.quantifier(min, max);
+    const re = !q ? c.re : (c.atomic ? c.re : `(?:${c.re})`) + q + (n.lazy && min !== max ? "?" : "");
+    // spying: a group that captures nothing gets a name, around all it matches (its repeats too)
+    if (spy && !lookDepth && n.type === "group" && !n.look && !n.name && !n.capture) return `(?<${SPY_NAME(n.id)}>${re})`;
+    return re;
+  };
+
+  // \1 then a digit would read as \10: keep them apart
+  RR.toRegexBody = (items) => items.map(RR.nodeRegex).reduce((out, f) => out + (/\\[1-9]\d*$/.test(out) && /^\d/.test(f) ? "(?:)" : "") + f, "");
+
+  RR.toRegex = function (pattern) {
+    number(pattern);
+    targets = pattern;
+    let body = RR.toRegexBody(pattern.items);
+    if (pattern.name) body = `(?<${pattern.name}>${body})`;
+    return pattern.whole ? `^${body}$` : body;
+  };
+
+  /** The groups a "same text again" can point at, in the order they are defined (the order of their opening
+      brackets): [{ group, n, captured }], n: its number in the regex if it captures (a group that does not would be
+      captured when picked). Checks themselves are not in the list. */
+  RR.groupsInOrder = function (pattern) {
+    const nums = number(pattern), out = [];
+    walk(pattern.items, (g) => {
+      if (g.type === "group" && !g.look) out.push({ group: g, n: nums.get(g.id) || null, captured: !!(g.name || g.capture) });
+    });
+    return out;
+  };
+
+  /** For the examples table: one regex in which every group outside a check captures, and its columns in order:
+      [{ key, id, n, name, captured, whole }]: `key` is the group's name in the regex's match.groups; `n` the number
+      a captured group has in the real regex (what \N refers to). null if it cannot be built (a raw \1, a repeated name). */
+  RR.spyRegex = function (pattern) {
+    const nums = number(pattern);
+    targets = pattern; named = true; spy = true; lookDepth = 0;
+    let body;
+    try { body = RR.toRegexBody(pattern.items); } finally { named = false; spy = false; lookDepth = 0; }
+    if (/(^|[^\\])(\\\\)*\\[1-9]/.test(body)) return null;
+    if (pattern.name) body = `(?<${pattern.name}>${body})`;
+    let re;
+    try { re = new RegExp(pattern.whole ? `^${body}$` : body, "u"); } catch (_) { return null; }
+    const cols = [];
+    if (pattern.name) cols.push({ key: pattern.name, id: "pattern", n: 1, name: pattern.name, captured: true, whole: true });
+    (function visit(items, inLook) {
+      for (const n of items) {
+        if (n.type === "group") {
+          if (!n.look && (n.name || n.capture)) cols.push({ key: n.name || SECTION_NAME(n.id), id: n.id, n: nums.get(n.id), name: n.name || "", captured: true });
+          // optional (or "any number"): an empty capture means it was left out
+          else if (!n.look && !inLook && RR.nodeRegex(n)) cols.push({ key: SPY_NAME(n.id), id: n.id, n: null, name: "", captured: false, optional: n.min === 0 });
+          visit(n.items, inLook || !!n.look);
+        } else if (n.type === "choice") n.options.forEach((o) => visit(o, inLook));
+      }
+    })(pattern.items, false);
+    return { re, cols };
+  };
+
+  // --- the verbose form: one section per piece, each with a comment ---------------------------------
+  const ONE_LINE = 28; // a group or choice this short (with no comments inside) stays on one line
+
+  /** A regex fragment made safe for the verbose (x) form: outside [ … ], a space or # is escaped and other white
+      space is written as an escape, since in that form they would be layout. */
+  function xSafe(re) {
+    let out = "", inClass = false;
+    const ws = { "\t": "\\t", "\n": "\\n", "\r": "\\r", "\f": "\\f", "\v": "\\v" };
+    for (let i = 0; i < re.length; i++) {
+      const c = re[i];
+      if (c === "\\") { out += c + (re[i + 1] || ""); i++; continue; }
+      if (inClass) { out += ws[c] || c; if (c === "]") inClass = false; continue; }
+      if (c === "[") { out += c; inClass = true; if (re[i + 1] === "^") out += re[++i]; if (re[i + 1] === "]") out += re[++i]; continue; }
+      out += c === " " ? "\\ " : c === "#" ? "\\#" : ws[c] || c;
+    }
+    return out;
+  }
+
+  /** Lines [{ code, note, depth }] for a sequence, `depth` levels in. */
+  function verboseLines(items, depth) {
+    const out = [];
+    for (const n of items) out.push(...verboseNode(n, depth));
+    return out;
+  }
+
+  const hasNote = (n) => { let f = false; walk([n], (m) => { if (m.note) f = true; }); return f; };
+  const oneLine = (s) => String(s).replace(/\s*\n\s*/g, "; ");
+
+  /** How often a group or choice repeats, in words: "can be left out", "once or more", "2 to 5 times" … */
+  function repeatWords(n) {
+    const { min, max } = RR.effectiveRepeat(n);
+    const w = min === 0 && max === 1 ? "can be left out" : max === null ? (min === 0 ? "any number of times" : min === 1 ? "once or more" : `${min} or more times`)
+      : min === max ? `${min} times` : `${min} to ${max} times`;
+    return w + (n.lazy && min !== max ? ", as few as possible" : "");
+  }
+
+  function verboseNode(n, depth) {
+    const whole = RR.nodeRegex(n);
+    if (!whole) return [];
+    const note = n.note ? oneLine(n.note) : RR.describeNode(n);
+    const nested = n.type === "group" || n.type === "choice";
+    // short and nothing commented inside: one line
+    if (!nested || (whole.length <= ONE_LINE && !n.items?.some(hasNote) && !(n.options || []).some((o) => o.some(hasNote))))
+      return [{ code: xSafe(whole), note, depth }];
+    const { min, max } = RR.effectiveRepeat(n);
+    const q = RR.fixed(n) || !RR.quantifier(min, max) ? "" : RR.quantifier(min, max) + (n.lazy && min !== max ? "?" : "");
+    if (n.type === "group") {
+      const open = n.look ? RR.LOOKS[n.look][0] : n.name ? `(?<${n.name}>` : n.capture ? "(" : "(?:";
+      const what = n.look ? `check: ${RR.LOOKS[n.look][1]} … (matches no characters)` : n.name ? `saved as "${n.name}":` :
+        n.capture ? `group ${numbers.get(n.id) || "?"}:` : "a group:";
+      return [{ code: open, note: n.note ? oneLine(n.note) : what, depth }, ...verboseLines(n.items, depth + 1),
+        { code: `)${q}`, note: q ? `(the group above) ${repeatWords(n)}` : "", depth }];
+    }
+    // a choice: (?: then each option, the later ones after a |
+    const filled = n.options.filter((o) => RR.toRegexBody(o) !== "");
+    const lines = [{ code: "(?:", note: n.note ? oneLine(n.note) : filled.length > 1 ? "one of:" : "optionally:", depth }];
+    filled.forEach((o, k) => {
+      const ls = verboseLines(o, depth + 1);
+      if (k && ls.length) ls[0] = Object.assign({}, ls[0], { bar: true });
+      lines.push(...ls);
+    });
+    lines.push({ code: `)${q}`, note: q ? `(the choice above) ${repeatWords(n)}` : "", depth });
+    return lines;
+  }
+
+  /** The comments the verbose form writes by itself for a piece: read back, they are not kept as its comment. */
+  function autoNotes(n) {
+    const out = [RR.describeNode(n)];
+    if (n.type === "group") {
+      out.push("a group:", `group ${numbers.get(n.id) || "?"}:`, `(the group above) ${repeatWords(n)}`);
+      if (n.name) out.push(`saved as "${n.name}":`);
+      if (n.look) out.push(`check: ${RR.LOOKS[n.look][1]} … (matches no characters)`);
+    }
+    if (n.type === "choice") out.push("one of:", "optionally:", `(the choice above) ${repeatWords(n)}`);
+    return out;
+  }
+
+  function dropAutoNotes(pattern) {
+    number(pattern);
+    targets = pattern;
+    walk(pattern.items, (n) => { if (n.note && autoNotes(n).includes(n.note)) delete n.note; });
+    if (pattern.startNote === "the start of the value" || /^all of the match is saved as ".*":$/.test(pattern.startNote || "")) delete pattern.startNote;
+    if (pattern.endNote === "the end of the value") delete pattern.endNote;
+  }
+
+  /** The regex in the verbose form, for Python's re.VERBOSE (or (?x)), or to keep as a comment: a header in words,
+      then one line (or a block) per piece of the diagram, each with its comment or what it matches. */
+  RR.toVerbose = function (pattern) {
+    number(pattern);
+    targets = pattern;
+    const lines = [];
+    if (pattern.whole) lines.push({ code: "^", note: pattern.startNote ? oneLine(pattern.startNote) : "the start of the value", depth: 0 });
+    const d = pattern.name ? 1 : 0;
+    if (pattern.name) lines.push({ code: `(?<${pattern.name}>`, note: `all of the match is saved as "${pattern.name}":`, depth: 0 });
+    lines.push(...verboseLines(pattern.items, d));
+    if (pattern.name) lines.push({ code: ")", note: "", depth: 0 });
+    if (pattern.whole) lines.push({ code: "$", note: pattern.endNote ? oneLine(pattern.endNote) : "the end of the value", depth: 0 });
+    // the code at two spaces a level, "| " before a later option; comments lined up after the code
+    const codeOf = (l) => (l.bar ? "  ".repeat(l.depth - 1) + "| " : "  ".repeat(l.depth)) + l.code;
+    const codes = lines.map(codeOf);
+    const col = Math.min(40, Math.max(...codes.map((c) => c.length))) + 2;
+    const wrap = (text) => {
+      const out = [];
+      let cur = "#";
+      for (const w of text.split(/\s+/).filter(Boolean)) {
+        if (cur.length + 1 + w.length > 78 && cur !== "#") { out.push(cur); cur = "#"; }
+        cur += ` ${w}`;
+      }
+      return out.concat(cur);
+    };
+    const sentence = RR.sentence(pattern);
+    const head = [
+      ...(sentence.length <= 320 ? [...wrap(sentence), "#"] : []), // a long one would only repeat the comments below
+      ...wrap("Verbose form: spaces, line breaks and # comments are layout. Use it with Python's re.VERBOSE (or (?x) " +
+        "at the start; in Python write (?P<name>…) and (?P=name)), or keep it as a comment beside the one-line regex: " +
+        "JavaScript has no verbose flag."),
+    ];
+    if (!pattern.whole && pattern.startNote) head.unshift(...wrap(oneLine(pattern.startNote)), "#");
+    const body = lines.map((l, i) => (l.note ? codes[i].padEnd(col) + `# ${l.note}` : codes[i]).replace(/\s+$/, ""));
+    return [...head, "", ...body].join("\n") + "\n";
+  };
+
+  RR.validName = (name) => !name || /^[A-Za-z_][A-Za-z0-9_]*$/.test(name);
+
+  // --- plain English ---------------------------------------------------------------------------
+  const quote = (s) => `"${s}"`;
+
+  function setNames(n) {
+    const names = [];
+    if (n.lower) names.push("lowercase letters");
+    if (n.upper) names.push("uppercase letters");
+    if (n.digits) names.push("digits");
+    const extra = Array.from(new Set(Array.from(n.extra || "")));
+    const shown = (c) => ({ " ": "space", "\t": "tab", "\n": "new line", "\r": "return", "\f": "form feed", "\v": "vertical tab" })[c];
+    const named = extra.filter(shown), plain = extra.filter((c) => !shown(c));
+    if (named.length >= 4) names.push("white space"); else names.push(...named.map(shown));
+    const spans = RR.spans(plain.join(""));
+    names.push(...spans.filter((x) => !x.ch).map((x) => `${x.from} to ${x.to}`));
+    const single = spans.filter((x) => x.ch).map((x) => x.ch);
+    if (single.length) names.push(single.length === 1 ? quote(single[0]) : `any of ${quote(single.join(""))}`);
+    return names;
+  }
+
+  RR.countPhrase = function (min, max) {
+    if (min === 1 && max === 1) return "";
+    if (min === 0 && max === 1) return "optionally";
+    if (max === null) return min === 0 ? "any number of" : `at least ${min}`;
+    if (min === max) return `${min}`;
+    return `${min} to ${max}`;
+  };
+
+  RR.describeNode = function (n) {
+    const { min, max } = RR.effectiveRepeat(n);
+    const count = RR.countPhrase(min, max);
+    let what;
+    if (n.type === "edge") return `(${(RR.EDGES[n.at] || RR.EDGES.start)[1]})`;
+    if (n.type === "group" && n.look) {
+      const inner = RR.describe(n.items);
+      return `(${RR.LOOKS[n.look][1]} ${n.items.length > 1 ? `(${inner})` : inner || "nothing"}, which is checked but not part of the match)`;
+    }
+    if (n.type === "text") what = n.text ? quote(n.text) : "(nothing yet)";
+    else if (n.type === "raw") what = RR.rawMeaning(n.re);
+    else if (n.type === "ref") what = `the same text as ${RR.groupName(refTarget(n))} matched`;
+    else if (n.type === "any") what = min === 1 && max === 1 ? "any character" : "characters of any kind";
+    else if (n.type === "chars") {
+      const names = setNames(n);
+      const single = min === 1 && max === 1;
+      what = n.not
+        ? `${single ? "any character" : "characters"} except ${names.length ? names.join(" or ") : "nothing"}`
+        : names.length ? (single ? "one of " : "") + names.join(" or ") : "(no characters chosen)";
+    } else if (n.type === "group") {
+      const inner = RR.describe(n.items);
+      what = !n.items.length ? "(an empty group)" : n.items.length === 1 && !n.name ? inner : `(${inner})`;
+      if (n.name) what += ` saved as "${n.name}"`;
+      else if (n.capture) what += ` captured as group ${numbers.get(n.id) || "?"}`;
+    } else {
+      const alts = n.options.map((o) => RR.describe(o)).filter((d) => d);
+      what = alts.length ? `one of ${alts.join(" or ")}` : "(no options yet)";
+    }
+    if (!count) return what;
+    const lazy = n.lazy && min !== max ? " (as few as possible)" : "";
+    if (count === "optionally") return `optionally ${what}${lazy}`;
+    if (n.type === "text" || n.type === "choice" || n.type === "group" || n.type === "ref") return `${what} ${count === "any number of" ? "any number of times" : count + " times"}${lazy}`;
+    return `${count} ${what}${lazy}`;
+  };
+
+  /** How a capture is called in words: "group 1" or "subnet"; "a group that has been removed" when it has gone. */
+  RR.groupName = (g) => (!g ? "a group that has been removed" : g.name ? `"${g.name}"` : `group ${numbers.get(g.id) || "?"}`);
+
+  /** "\"loc\", then \"-\", then one of \"abc\" or \"def\"" */
+  RR.describe = (items) => items.map(RR.describeNode).join(", then ");
+
+  RR.sentence = function (pattern) {
+    if (!pattern.items.length) return "Nothing yet: click + to add the first piece.";
+    number(pattern); targets = pattern;
+    const body = RR.describe(pattern.items);
+    return pattern.whole ? `The whole value is ${body}.` : `Finds ${body}, anywhere in the text.`;
+  };
+
+  /** Plain words for a piece kept as written. */
+  RR.rawMeaning = function (re) {
+    const known = { "\\b": "a word boundary (no character)", "\\B": "not a word boundary (no character)", "^": "the start of the text", "$": "the end of the text" };
+    if (known[re]) return known[re];
+    if (/^\\[1-9][0-9]*$/.test(re)) return `the same text as group ${re.slice(1)} matched`;
+    if (/^\\k<.+>$/.test(re)) return `the same text as "${re.slice(3, -1)}" matched`;
+    return `the regex ${re}`;
+  };
+
+  // --- random examples -------------------------------------------------------------------------
+  const ANY_POOL = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.";
+  const OPEN_END = 3; // "at least N" examples use up to N + 3
+
+  function pool(n) {
+    let s = "";
+    if (n.lower) s += "abcdefghijklmnopqrstuvwxyz";
+    if (n.upper) s += "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    if (n.digits) s += "0123456789";
+    return s + (n.extra || "");
+  }
+
+  let caught = new Map(); // what each capture last matched, for "same text again"
+  function genItems(items, rand) {
+    return items.map((n) => genNode(n, rand)).join("");
+  }
+
+  function genNode(n, rand) {
+    const { min, max } = RR.effectiveRepeat(n);
+    const hi = max === null ? min + OPEN_END : max;
+    const times = min + Math.floor(rand() * (hi - min + 1));
+    let out = "";
+    for (let i = 0; i < times; i++) {
+      if (n.type === "text") out += n.text || "";
+      else if (n.type === "any") out += ANY_POOL[Math.floor(rand() * ANY_POOL.length)];
+      else if (n.type === "chars") {
+        const p = n.not ? Array.from(ANY_POOL).filter((c) => !pool(n).includes(c)).join("") : pool(n);
+        if (p) out += p[Math.floor(rand() * p.length)];
+      } else if (n.type === "raw" || n.type === "edge") break;  // no characters (or no example) for it
+      else if (n.type === "ref") out += caught.get(n.to) || "";
+      else if (n.type === "group") {
+        if (n.look) break;                                      // a check adds no characters
+        const text = genItems(n.items, rand);
+        if (n.name || n.capture) caught.set(n.id, text);
+        out += text;
+      }
+      else {
+        const filled = n.options.filter((o) => RR.toRegexBody(o) !== "");
+        if (filled.length) out += genItems(filled[Math.floor(rand() * filled.length)], rand);
+      }
+    }
+    return out;
+  }
+
+  /** Up to `count` different values the pattern matches. `rand` defaults to Math.random. */
+  RR.examples = function (pattern, count, rand) {
+    const r = rand || Math.random;
+    const seen = new Set();
+    for (let tries = 0; tries < count * 20 && seen.size < count; tries++) { caught = new Map(); seen.add(genItems(pattern.items, r)); }
+    return Array.from(seen);
+  };
+
+  /** A seeded random source, for repeatable examples in tests. */
+  RR.seeded = function (seed) {
+    let s = seed >>> 0 || 1;
+    return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return ((s >>> 0) % 1e9) / 1e9; };
+  };
+
+  // --- a first diagram from examples ---------------------------------------------------------------
+  // Each value is cut into runs of letters, runs of digits and the delimiters between them (anything else).
+  // Values with the same runs (by kind) line up run by run, whatever their delimiters: so a delimiter that some values
+  // leave out becomes an optional piece instead of a second copy of the whole pattern. A run is fixed text when every
+  // value agrees, one of a few options when values repeat, and otherwise characters of the kinds seen (keeping any
+  // character that is in the same place in every value, and a shared start or end). Values whose runs differ become
+  // options of a choice.
+
+  const MAX_OPTIONS = 6;
+
+  const kindOf = (run) => (/[0-9]/.test(run[0]) ? "9" : "a");
+
+  /** "web-a10npd" -> { runs: ["web", "a", "10", "npd"], gaps: ["", "-", "", "", ""] }: gaps[i] comes before runs[i]. */
+  function cut(v) {
+    const runs = [], gaps = [""];
+    for (const t of v.match(/[A-Za-z]+|[0-9]+|[^A-Za-z0-9]+/g) || []) {
+      if (/[A-Za-z0-9]/.test(t[0])) { runs.push(t); gaps.push(""); } else gaps[gaps.length - 1] += t;
+    }
+    return { runs, gaps };
+  }
+
+  function charsFor(values) {
+    const all = values.join("");
+    const lengths = values.map((v) => v.length);
+    const n = { lower: /[a-z]/.test(all), upper: /[A-Z]/.test(all), digits: /[0-9]/.test(all),
+      extra: Array.from(new Set(all.replace(/[A-Za-z0-9]/g, ""))).join("") };
+    if (!n.lower && !n.upper && !n.digits && !n.extra) n.lower = true;
+    return RR.make("chars", Object.assign(n, { min: Math.min(...lengths), max: Math.max(...lengths) }));
+  }
+
+  /** A text piece as Characters of the same kinds, as many as it has letters: "ab-1" -> 4 of a–z, 0–9 or -. */
+  RR.textToChars = function (n) {
+    const len = n.text.length;
+    const c = charsFor([n.text]);
+    Object.assign(c, { min: len * n.min, max: n.max === null ? null : len * n.max });
+    if (n.lazy && c.min !== c.max) c.lazy = true;
+    return c;
+  };
+
+  /** Where a text changes between letters, digits and other characters: "loc-abc01" -> [3, 4, 7]. */
+  RR.textBreaks = function (text) {
+    const out = [];
+    let at = 0;
+    for (const t of text.match(/[A-Za-z]+|[0-9]+|[^A-Za-z0-9]+/g) || []) { at += t.length; if (at < text.length) out.push(at); }
+    return out;
+  };
+
+  /** A text piece cut at the given positions: the pieces that replace it (in a group if the text repeated, so the
+      whole still repeats together). */
+  RR.splitText = function (n, at) {
+    const cuts = Array.from(new Set(at)).filter((k) => k > 0 && k < n.text.length).sort((a, b) => a - b);
+    if (!cuts.length) return null;
+    const bounds = [0, ...cuts, n.text.length];
+    const parts = bounds.slice(1).map((end, k) => RR.make("text", { text: n.text.slice(bounds[k], end) }));
+    if (n.min === 1 && n.max === 1) return parts;
+    const g = RR.make("group", { items: parts, min: n.min, max: n.max });
+    if (n.lazy) g.lazy = true;
+    return [g];
+  };
+
+  function commonPrefix(values) {
+    let p = values[0] || "";
+    for (const v of values) while (!v.startsWith(p)) p = p.slice(0, -1);
+    return p;
+  }
+
+  /** Values of one length with some characters the same in the same place in all of them: those stay as text. */
+  function byPosition(values) {
+    const len = values[0].length;
+    if (!values.every((v) => v.length === len)) return null;
+    const fixed = Array.from({ length: len }, (_, i) => values.every((v) => v[i] === values[0][i]));
+    if (!fixed.some(Boolean)) return null;
+    const pieces = [];
+    for (let i = 0; i < len;) {
+      let j = i;
+      while (j < len && fixed[j] === fixed[i]) j++;
+      pieces.push(fixed[i] ? RR.make("text", { text: values[0].slice(i, j) }) : charsFor(values.map((v) => v.slice(i, j))));
+      i = j;
+    }
+    return pieces;
+  }
+
+  /** One column of lined-up values -> pieces. */
+  function inferColumn(values, notes, where) {
+    const distinct = Array.from(new Set(values));
+    if (distinct.length === 1) return distinct[0] ? [RR.make("text", { text: distinct[0] })] : [];
+    if (distinct.length <= MAX_OPTIONS && (distinct.length < values.length || values.length <= 2)) {
+      notes.push(`${where}: ${distinct.length} different values (${distinct.slice().sort().join(", ")}), so one of them`);
+      return [RR.make("choice", { options: distinct.slice().sort().map((d) => [RR.make("text", { text: d })]) })];
+    }
+    const placed = byPosition(values);
+    if (placed) {
+      const kept = placed.filter((x) => x.type === "text").map((x) => `"${x.text}"`).join(", ");
+      notes.push(`${where}: ${kept} in the same place in every value; the rest varies`);
+      return placed;
+    }
+    const pre = commonPrefix(values);
+    const suf = commonPrefix(values.map((v) => Array.from(v.slice(pre.length)).reverse().join(""))).split("").reverse().join("");
+    const head = pre.length >= 2 ? pre : "", tail = suf.length >= 2 ? suf : "";
+    if (head || tail) {
+      const middle = values.map((v) => v.slice(head.length, v.length - tail.length));
+      notes.push(`${where}: all ${head ? `start with "${head}"` : ""}${head && tail ? " and " : ""}${tail ? `end with "${tail}"` : ""}`);
+      const inner = middle.some((m) => m) ? inferColumn(middle, notes, `${where} (middle)`) : [];
+      return [head ? RR.make("text", { text: head }) : null, ...inner, tail ? RR.make("text", { text: tail }) : null].filter(Boolean);
+    }
+    const piece = charsFor(values);
+    notes.push(`${where}: varies, so ${RR.describeNode(piece)}`);
+    return [piece];
+  }
+
+  /** The delimiter between two runs: always the same (text), sometimes missing (optional), or one of several. */
+  function inferGap(values, record) {
+    const distinct = Array.from(new Set(values));
+    if (distinct.length === 1) {
+      if (!distinct[0]) return [];
+      record(distinct[0], "mandatory");
+      return [RR.make("text", { text: distinct[0] })];
+    }
+    const filled = distinct.filter((d) => d).sort();
+    const missing = distinct.includes("");
+    filled.forEach((d) => record(d, missing ? "optional" : "one of"));
+    if (filled.length === 1) return [RR.make("text", { text: filled[0], min: 0, max: 1 })];
+    return [RR.make("choice", { options: filled.map((d) => [RR.make("text", { text: d })]).concat(missing ? [[]] : []) })];
+  }
+
+  /** Adjacent plain text pieces become one: "web" "-" "a" -> "web-a". */
+  function mergeTexts(items) {
+    const out = [];
+    for (const n of items) {
+      const last = out[out.length - 1];
+      const plain = (x) => x && x.type === "text" && x.min === 1 && x.max === 1;
+      if (plain(n) && plain(last)) last.text += n.text; else out.push(n);
+    }
+    return out;
+  }
+
+  /** Runs never separated by a delimiter (a10, t9r4) that repeat as a whole are one part: one of a few codes,
+      rather than one of a few letters, then one of a few digits … */
+  function blocks(cuts) {
+    const count = cuts[0].runs.length;
+    const out = [];
+    for (let i = 0; i < count;) {
+      let j = i + 1;
+      while (j < count && cuts.every((c) => c.gaps[j] === "")) j++;
+      const joined = cuts.map((c) => c.runs.slice(i, j).join(""));
+      const distinct = new Set(joined).size;
+      if (j - i > 1 && distinct <= MAX_OPTIONS && distinct < joined.length) { out.push([i, j]); i = j; }
+      else { out.push([i, i + 1]); i++; }
+    }
+    return out;
+  }
+
+  function inferLinedUp(values, notes, label, delimiters) {
+    const cuts = values.map(cut);
+    const count = cuts[0].runs.length;
+    const items = [];
+    const parts = blocks(cuts);
+    parts.forEach(([from, to], k) => {
+      const where = k > 0 ? `after "${cuts[0].runs.slice(parts[k - 1][0], parts[k - 1][1]).join("")}"` : "at the start";
+      items.push(...inferGap(cuts.map((c) => c.gaps[from]), (sep, how) => note(sep, how, where)));
+      items.push(...inferColumn(cuts.map((c) => c.runs.slice(from, to).join("")), notes, `${label}part ${k + 1}`));
+    });
+    items.push(...inferGap(cuts.map((c) => c.gaps[count]), (sep, how) => note(sep, how, "at the end")));
+    return mergeTexts(items);
+
+    function note(sep, how, where) {
+      if (!delimiters.has(sep)) delimiters.set(sep, { mandatory: [], optional: [], "one of": [] });
+      delimiters.get(sep)[how].push(where);
+    }
+  }
+
+  /** One line per delimiter: where it is always there and where it is optional. */
+  function delimiterNotes(delimiters) {
+    return Array.from(delimiters, ([sep, at]) => {
+      const n = at.mandatory.length, o = at.optional.length, c = at["one of"].length;
+      const parts = [];
+      if (n) parts.push(`mandatory in ${n} place${n === 1 ? "" : "s"}`);
+      if (o) parts.push(`optional in ${o} place${o === 1 ? "" : "s"} (${at.optional.join(", ")})`);
+      if (c) parts.push(`one of several delimiters in ${c} place${c === 1 ? "" : "s"} (${at["one of"].join(", ")})`);
+      return { sep, mandatory: n, optional: o, text: `Delimiter "${sep}": ${parts.join("; ")}` };
+    });
+  }
+
+  /** {pattern, notes, delimiters} from example values (blank lines ignored). */
+  RR.infer = function (values) {
+    const samples = Array.from(new Set(values.map((v) => v.trim()).filter((v) => v)));
+    const notes = [];
+    if (!samples.length) return { pattern: { whole: true, name: "", items: [] }, notes: ["No values to look at."], delimiters: [] };
+    const groups = new Map();
+    for (const v of samples) {
+      const key = cut(v).runs.map(kindOf).join("");
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(v);
+    }
+    notes.push(`${samples.length} value${samples.length === 1 ? "" : "s"}, ${groups.size} shape${groups.size === 1 ? "" : "s"} (by runs of letters and digits)`);
+    const delimiters = new Map();
+    let items;
+    if (groups.size === 1) items = inferLinedUp(samples, notes, "", delimiters);
+    else if (groups.size <= MAX_OPTIONS) {
+      const options = Array.from(groups.values()).map((g, i) => inferLinedUp(g, notes, `shape ${i + 1}, `, delimiters));
+      items = [RR.make("choice", { options })];
+    } else {
+      notes.push("too many different shapes to line up: one run of the characters seen");
+      items = [charsFor(samples)];
+    }
+    const summary = delimiterNotes(delimiters);
+    return { pattern: { whole: true, name: "", items }, notes: summary.map((d) => d.text).concat(notes), delimiters: summary };
+  };
+
+  // --- colouring -----------------------------------------------------------------------------------
+  /** Regex tokens for syntax colouring: [{text, kind}], kind one of
+      lit, esc, class, group, alt, quant, anchor, any. Joining the texts gives the regex back. */
+  RR.tokens = function (re) {
+    const out = [];
+    let i = 0;
+    const push = (text, kind) => {
+      const last = out[out.length - 1];
+      if (kind === "lit" && last && last.kind === "lit") last.text += text; else out.push({ text, kind });
+    };
+    while (i < re.length) {
+      const c = re[i];
+      if (c === "\\") { push(re.slice(i, i + 2), /[wdsWDSbB]/.test(re[i + 1] || "") ? "class" : "esc"); i += 2; continue; }
+      if (c === "[") {
+        let j = i + 1;
+        if (re[j] === "^") j++;
+        while (j < re.length && re[j] !== "]") j += re[j] === "\\" ? 2 : 1;
+        push(re.slice(i, j + 1), "class"); i = j + 1; continue;
+      }
+      if (c === "(") {
+        const m = /^\((?:\?(?:<=|<!|=|!|:|P?<[A-Za-z_][A-Za-z0-9_]*>))?/.exec(re.slice(i));
+        push(m[0], "group"); i += m[0].length; continue;
+      }
+      if (c === ")") { push(")", "group"); i++; continue; }
+      if (c === "|") { push("|", "alt"); i++; continue; }
+      if (c === "^" || c === "$") { push(c, "anchor"); i++; continue; }
+      if (c === ".") { push(".", "any"); i++; continue; }
+      const q = /^(?:[*+?]|\{\d+(?:,\d*)?\})\??/.exec(re.slice(i));
+      if (q) { push(q[0], "quant"); i += q[0].length; continue; }
+      push(c, "lit"); i++;
+    }
+    return out;
+  };
+
+  RR.SECTION_COLOURS = 8;
+
+  /** A regex with each top-level piece in its own group, to find which characters each piece matched:
+      {re (with indices), groups: [name per piece, or null when the piece is empty]} or null when that cannot be
+      done safely (back references count groups, and extra groups would shift them). */
+  RR.sectionRegex = function (pattern) {
+    // the extra groups would shift the numbers of captures: here every capture gets a name, and \1 becomes \k<name>
+    number(pattern); targets = pattern; named = true;
+    let frags;
+    try { frags = pattern.items.map(RR.nodeRegex); } finally { named = false; }
+    if (frags.some((f) => /\\[1-9]/.test(f))) return null;
+    const groups = frags.map((f, i) => (f ? `rr_s${i}` : null));
+    const body = frags.map((f, i) => (f ? `(?<${groups[i]}>${f})` : "")).join("");
+    try { return { re: new RegExp(pattern.whole ? `^${body}$` : body, "d"), groups }; } catch (_) { return null; }
+  };
+
+  /** The parts of a value: [{text, section}] with section the piece index (or -1 outside the match), and whether it
+      matched. */
+  RR.sectionsOf = function (pattern, value, sections) {
+    const sr = sections === undefined ? RR.sectionRegex(pattern) : sections;
+    const m = sr && sr.re.exec(value);
+    if (!m) return { matched: false, parts: [{ text: value, section: -1 }] };
+    const marks = [];
+    sr.groups.forEach((g, i) => {
+      const span = g && m.indices.groups && m.indices.groups[g];
+      if (span && span[1] > span[0]) marks.push({ from: span[0], to: span[1], section: i });
+    });
+    const parts = [];
+    let at = 0;
+    for (const k of marks) {
+      if (k.from > at) parts.push({ text: value.slice(at, k.from), section: -1 });
+      parts.push({ text: value.slice(k.from, k.to), section: k.section });
+      at = k.to;
+    }
+    if (at < value.length) parts.push({ text: value.slice(at), section: -1 });
+    return { matched: true, parts };
+  };
+
+  // --- reading a regex ---------------------------------------------------------------------------
+  // RR.parse turns a regex back into pieces so it can be drawn. What has no piece of its own (\b, back references,
+  // inline flags …) is kept as a "raw" piece, written as it was, so the regex the diagram gives back still works.
+
+  const WORD = { lower: true, upper: true, digits: true, extra: "_" };
+  const SPACE = { lower: false, upper: false, digits: false, extra: " \t\n\r\f\v" };
+  const DIGIT = { lower: false, upper: false, digits: true, extra: "" };
+  const SHORTHAND = { w: [WORD, "letters, digits or _"], d: [DIGIT, "digits"], s: [SPACE, "white space"] };
+  const CONTROL = { t: "\t", n: "\n", r: "\r", f: "\f", v: "\v", 0: "\0" };
+  const RANGE_LIMIT = 100; // a range like a-f is spelt out; longer odd ranges are kept as written
+
+  /** {pattern, notes, error}: the pieces of a regex, or an error saying why it cannot be read. */
+  RR.parse = function (input) {
+    const notes = [];
+    let src = String(input || "").trim();
+    const slashed = /^\/([\s\S]*)\/([a-z]*)$/.exec(src); // /…/gi as written in code
+    if (slashed) {
+      src = slashed[1];
+      if (slashed[2]) notes.push(`Flags "${slashed[2]}" are not shown in the diagram${slashed[2].includes("i") ? " (i: upper and lower case match each other)" : ""}.`);
+    }
+    // verbose form: (?x) at the start, an x flag, or a regex written over several lines with # comments
+    const xflag = /^\(\?([a-z]*)x([a-z]*)\)/.exec(src);
+    if (xflag) src = (xflag[1] + xflag[2] ? `(?${xflag[1]}${xflag[2]})` : "") + src.slice(xflag[0].length);
+    let verbose = null; // its comments, to be put on the pieces they describe
+    if (xflag || (slashed && slashed[2].includes("x")) || /\n/.test(src)) {
+      verbose = RR.compactLayout(src);
+      src = verbose.src;
+      notes.push(`Written in verbose form: its spaces and line breaks are left out${verbose.comments.length ? ", and each # comment is shown over the piece its line starts" : ""}.`);
+    }
+    const shifts = [];
+    src = RR.fromPython(src, notes, shifts);
+    const moved = (o) => o + shifts.filter((x) => x.at < o).reduce((t, x) => t + x.d, 0);
+    const lineStarts = verbose ? verbose.lines.map(moved) : [];
+    const lineOf = (o) => { let k = 0; while (k + 1 < lineStarts.length && lineStarts[k + 1] <= o) k++; return k; };
+    const pos = new Map(); // piece -> { at, end }: where it is in the regex, to find the piece a comment is about
+    if (!src) return { pattern: null, notes, error: "Paste a regex to draw it." };
+    try { new RegExp(src); } catch (e) { return { pattern: null, notes, error: `Not a valid regex: ${e.message.replace(/^Invalid regular expression: /, "")}` }; }
+    let i = 0;
+    const backrefs = /\\[1-9]/.test(src.replace(/\\\\/g, "")); // a numbered group is then kept as a capture
+    const captures = [];   // capture groups in the order they open (null: one not kept as a group)
+    const refs = [];       // "same text again" pieces, pointed at their group at the end
+    const seen = new Set();
+    const note = (key, text) => { if (!seen.has(key)) { seen.add(key); notes.push(text); } };
+    const peek = (k = 0) => src[i + k];
+    const eat = (t) => (src.startsWith(t, i) ? ((i += t.length), true) : false);
+
+    function alternatives() {
+      const options = [sequence()];
+      while (eat("|")) options.push(sequence());
+      return options;
+    }
+
+    function sequence() {
+      const items = [];
+      while (i < src.length && peek() !== "|" && peek() !== ")") {
+        const start = i;
+        let atom = atomAt();
+        const q = quantifier();
+        if (q) {
+          if (atom.length !== 1) atom = [RR.make("group", { items: atom })];
+          const n = atom[0];
+          if (n.type === "group" && n.look) note("look-q", "A repeated check (?=…) is the same as checking once.");
+          else if (n.min !== 1 || n.max !== 1) atom = [RR.make("group", { items: atom, min: q.min, max: q.max })];
+          else Object.assign(n, { min: q.min, max: q.max });
+          const held = atom[0];
+          if (q.lazy && !RR.fixed(held) && held.min !== held.max) {
+            held.lazy = true;
+            note("lazy", `"${src.slice(start, i)}": the ? after a repeat makes it lazy: as few as possible. It does not change which values match, but it can change which part of a longer text is picked (and so what a group captures).`);
+          }
+        }
+        for (const n of atom) if (!pos.has(n)) pos.set(n, { at: start, end: i });
+        if (atom.length === 1) pos.get(atom[0]).end = i; // (?:ab)? kept as the piece ab: it ends after the )?
+        items.push(...atom);
+      }
+      return merge(items);
+    }
+
+    /** Neighbouring single characters become one text piece: l o c -> "loc". */
+    function merge(items) {
+      const out = [];
+      for (const n of items) {
+        const last = out[out.length - 1];
+        const plain = (x) => x && x.type === "text" && x.min === 1 && x.max === 1;
+        // in a verbose regex, text on different lines stays apart (each line can have its own comment)
+        const apart = verbose && last && pos.has(n) && pos.has(last) && lineOf(pos.get(n).at) !== lineOf(pos.get(last).at);
+        if (plain(n) && plain(last) && !apart) last.text += n.text; else out.push(n);
+      }
+      return out;
+    }
+
+    function quantifier() {
+      let q = null;
+      const c = peek();
+      if (c === "?") q = { min: 0, max: 1, len: 1 };
+      else if (c === "*") q = { min: 0, max: null, len: 1 };
+      else if (c === "+") q = { min: 1, max: null, len: 1 };
+      else if (c === "{") {
+        const m = /^\{(\d+)(?:(,)(\d*))?\}/.exec(src.slice(i));
+        if (m) q = { min: +m[1], max: m[2] ? (m[3] ? +m[3] : null) : +m[1], len: m[0].length };
+      }
+      if (!q) return null;
+      i += q.len;
+      q.lazy = eat("?");
+      return q;
+    }
+
+    /** A list of pieces (usually one) for the next atom. */
+    function atomAt() {
+      const c = src[i++];
+      if (c === "(") return groupAt();
+      if (c === "[") return [classAt()];
+      if (c === ".") return [RR.make("any")];
+      if (c === "^" || c === "$") return [RR.make("edge", { at: c === "^" ? "start" : "end" })];
+      if (c === "\\") return [escapeAt(false)];
+      return [RR.make("text", { text: c })];
+    }
+
+    function groupAt() {
+      let look = "", name = "", plain = false;
+      const begin = i - 1;
+      if (eat("?:")) plain = true;
+      else if (eat("?=")) look = "ahead";
+      else if (eat("?!")) look = "notAhead";
+      else if (eat("?<=")) look = "behind";
+      else if (eat("?<!")) look = "notBehind";
+      else if (peek() === "?" && /^\?P?<([A-Za-z_][A-Za-z0-9_]*)>/.test(src.slice(i))) {
+        const m = /^\?P?<([A-Za-z_][A-Za-z0-9_]*)>/.exec(src.slice(i));
+        name = m[1]; i += m[0].length;
+      } else if (peek() === "?") { // (?i) and other things this page does not know: keep the group as written
+        let depth = 1, j = i;
+        for (; j < src.length && depth; j++) {
+          if (src[j] === "\\") { j++; continue; }
+          if (src[j] === "(") depth++;
+          if (src[j] === ")") depth--;
+        }
+        i = j;
+        note(`raw${src.slice(begin, j)}`, `${src.slice(begin, j)} is kept as written.`);
+        return [RR.make("raw", { re: src.slice(begin, j) })];
+      }
+      const slot = !look && (name || !plain) ? captures.push(null) - 1 : -1; // numbered in the order they open
+      const options = alternatives();
+      eat(")");
+      let items = options.length > 1 ? [RR.make("choice", { options: tidyOptions(options) })] : options[0];
+      if (look) {
+        note(`look${look}`, `${RR.LOOKS[look][0]}…): a check that the text is ${RR.LOOKS[look][1]} something; it matches no characters itself.`);
+        return [RR.make("group", { look, items })];
+      }
+      if (name) {
+        note(`name${name}`, `(?<${name}>…) saves what it matches under the name "${name}".`);
+        return [(captures[slot] = RR.make("group", { name, items }))];
+      }
+      if (!plain && backrefs) {
+        note("captured", "( … ) is kept as a numbered capture (group 1, 2 …), because a \\1 … refers back to it.");
+        return [(captures[slot] = RR.make("group", { capture: true, items }))];
+      }
+      if (!plain) note("numbered", "A numbered capture group ( … ) is drawn as a plain group: it matches the same.");
+      return items; // the group only kept them together: a quantifier after it groups them again
+    }
+
+    /** An option that is empty means the choice can be left out: keep one empty option, last. */
+    function tidyOptions(options) {
+      const filled = options.filter((o) => o.length);
+      return filled.length < options.length ? filled.concat([[]]) : filled;
+    }
+
+    function escapeAt(inClass) {
+      const c = src[i++];
+      if (SHORTHAND[c]) {
+        note(`sh${c}`, `\\${c} means ${SHORTHAND[c][1]}.`);
+        return RR.make("chars", Object.assign({}, SHORTHAND[c][0]));
+      }
+      if (SHORTHAND[c.toLowerCase()]) {
+        note(`sh${c}`, `\\${c} means anything except ${SHORTHAND[c.toLowerCase()][1]}.`);
+        return RR.make("chars", Object.assign({}, SHORTHAND[c.toLowerCase()][0], { not: true }));
+      }
+      if (CONTROL[c] !== undefined && !(c === "0" && /[0-9]/.test(peek() || ""))) return RR.make("text", { text: CONTROL[c] });
+      if (c === "x" && /^[0-9A-Fa-f]{2}/.test(src.slice(i))) { i += 2; return RR.make("text", { text: String.fromCharCode(parseInt(src.slice(i - 2, i), 16)) }); }
+      if (c === "u" && /^[0-9A-Fa-f]{4}/.test(src.slice(i))) { i += 4; return RR.make("text", { text: String.fromCharCode(parseInt(src.slice(i - 4, i), 16)) }); }
+      if (!inClass && (c === "b" || c === "B")) {
+        if (c === "b") note("b", "\\b is a word boundary: between a letter, digit or _ and anything else.");
+        return RR.make("edge", { at: c === "b" ? "word" : "notWord" });
+      }
+      if (!inClass && /[1-9]/.test(c)) {
+        let ref = c;
+        while (/[0-9]/.test(peek() || "")) ref += src[i++];
+        note(`ref${ref}`, `\\${ref} means the same text as capture group ${ref} matched: drawn as "same as group ${ref}", with a dotted line back to the group.`);
+        const n = RR.make("ref", { to: null });
+        refs.push({ n, num: +ref, written: `\\${ref}` });
+        return n;
+      }
+      if (!inClass && c === "k" && /^<[A-Za-z_][A-Za-z0-9_]*>/.test(src.slice(i))) {
+        const m = /^<[A-Za-z_][A-Za-z0-9_]*>/.exec(src.slice(i));
+        i += m[0].length;
+        note(`k${m[0]}`, `\\k${m[0]} means the same text as the group "${m[0].slice(1, -1)}" matched.`);
+        const n = RR.make("ref", { to: null });
+        refs.push({ n, name: m[0].slice(1, -1), written: `\\k${m[0]}` });
+        return n;
+      }
+      if (inClass && c === "b") return RR.make("text", { text: "\b" });
+      return RR.make("text", { text: c }); // \. \- \\ …: the character itself
+    }
+
+    function classAt() {
+      const begin = i - 1;
+      const set = { lower: false, upper: false, digits: false, extra: "", not: eat("^") };
+      const add = (n) => {
+        if (n.type === "chars") {
+          if (n.not) return false;
+          set.lower = set.lower || n.lower; set.upper = set.upper || n.upper; set.digits = set.digits || n.digits;
+          set.extra += n.extra;
+        } else set.extra += n.text;
+        return true;
+      };
+      let ok = true;
+      while (i < src.length && peek() !== "]") {
+        const a = peek() === "\\" ? (i++, escapeAt(true)) : RR.make("text", { text: src[i++] });
+        if (peek() === "-" && src[i + 1] !== "]" && src[i + 1] !== undefined && a.type === "text") {
+          i++;
+          const b = peek() === "\\" ? (i++, escapeAt(true)) : RR.make("text", { text: src[i++] });
+          if (b.type !== "text") { ok = false; continue; }
+          const from = a.text.charCodeAt(0), to = b.text.charCodeAt(0);
+          if (a.text === "a" && b.text === "z") set.lower = true;
+          else if (a.text === "A" && b.text === "Z") set.upper = true;
+          else if (a.text === "0" && b.text === "9") set.digits = true;
+          else if (to - from < RANGE_LIMIT) for (let k = from; k <= to; k++) set.extra += String.fromCharCode(k);
+          else ok = false;
+        } else if (!add(a)) ok = false;
+      }
+      eat("]");
+      const written = src.slice(begin, i);
+      if (!ok) {
+        note(`raw${written}`, `${written} is kept as written.`);
+        return RR.make("raw", { re: written });
+      }
+      // spelt-out letters or digits that make a whole range are the range: [abcdefghijklmnopqrstuvwxyz]
+      for (const [key, all] of [["lower", "abcdefghijklmnopqrstuvwxyz"], ["upper", "ABCDEFGHIJKLMNOPQRSTUVWXYZ"], ["digits", "0123456789"]]) {
+        if (Array.from(all).every((ch) => set.extra.includes(ch))) { set[key] = true; }
+        if (set[key]) set.extra = Array.from(set.extra).filter((ch) => !all.includes(ch)).join("");
+      }
+      set.extra = Array.from(new Set(Array.from(set.extra))).join("");
+      if (set.not) note("not", `[^…] means any character except those listed.`);
+      return RR.make("chars", set);
+    }
+
+    let items = alternatives();
+    const options = items;
+    items = options.length > 1 ? [RR.make("choice", { options: tidyOptions(options) })] : options[0];
+    let whole = false;
+    const edgeNotes = {};
+    // each # comment goes on the piece it is about: the outermost piece its line starts (a comment on a line of its
+    // own: the next piece); a line that only closes a group (")?  # end of …") gives it to the piece that ends there
+    // if that has none
+    if (verbose) {
+      const order = [];
+      walk(items, (n) => { if (pos.has(n)) order.push(n); });
+      const add = (n, text) => { n.note = n.note ? `${n.note}\n${text}` : text; };
+      if (verbose.comments.some((c) => c.header))
+        notes.push("The comment block at the top (before a blank line) is a header about the whole regex: it is not put on a piece.");
+      for (const c of verbose.comments) {
+        if (c.header) continue;
+        const at = moved(c.at), from = moved(c.lineStart);
+        if (c.own) { const n = order.find((m) => pos.get(m).at >= at); if (n) add(n, c.text); continue; }
+        const starts = order.find((m) => pos.get(m).at >= from && pos.get(m).at < at);
+        if (starts) { add(starts, c.text); continue; }
+        const closes = order.find((m) => pos.get(m).end > from && pos.get(m).end <= at);
+        if (closes && !closes.note) add(closes, c.text);
+      }
+    }
+    // ^…$ around everything: the whole value
+    // point each \1 or \k<name> at its group; one that points at nothing stays as written
+    for (const r of refs) {
+      const g = r.name ? captures.find((c) => c && c.name === r.name) : captures[r.num - 1];
+      if (g) r.n.to = g.id;
+      else { r.n.type = "raw"; r.n.re = r.written; delete r.n.to; }
+    }
+    const isEdge = (n, at) => n && n.type === "edge" && n.at === at;
+    if (isEdge(items[0], "start") && isEdge(items[items.length - 1], "end") && items.length >= 2) {
+      if (items[0].note) edgeNotes.startNote = items[0].note;          // drawn over the start and end of the diagram
+      if (items[items.length - 1].note) edgeNotes.endNote = items[items.length - 1].note;
+      items = items.slice(1, -1);
+      whole = true;
+      notes.unshift("^ … $: the whole value must match, not just part of it.");
+    }
+    let name = "";
+    const pointedAt = (g) => refs.some((r) => r.n.to === g.id);
+    if (items.length === 1 && items[0].type === "group" && items[0].name && items[0].min === 1 && items[0].max === 1 && !pointedAt(items[0])) {
+      name = items[0].name;
+      if (items[0].note) edgeNotes.startNote = edgeNotes.startNote ? `${edgeNotes.startNote}\n${items[0].note}` : items[0].note;
+      items = items[0].items;
+    }
+    const pattern = Object.assign({ whole, name, items }, edgeNotes);
+    if (verbose) dropAutoNotes(pattern);
+    return { pattern, notes, error: null, source: src };
+  };
+
+  /** A verbose (x) regex without its layout: white space and # comments outside [ … ] are left out; an escaped
+      space or # (\\  \\#) is kept, as the character. */
+  RR.compact = (src) => RR.compactLayout(src).src;
+
+  /** RR.compact, and where its comments and lines were: { src, comments: [{ text, at, lineStart, own }], lines }.
+      Offsets are in the compact regex: `at` is where the comment was, `lineStart` where its line's regex starts
+      (`own`: the comment is the whole line); `lines` holds where each line's regex starts. */
+  RR.compactLayout = function (src) {
+    let out = "", inClass = false, lineStart = 0, filled = false;
+    const comments = [], lines = [0];
+    for (let i = 0; i < src.length; i++) {
+      const c = src[i];
+      if (c === "\\") {
+        const next = src[i + 1];
+        filled = true;
+        if (next === undefined) { out += c; break; }
+        out += c + next;
+        i++;
+      } else if (inClass) { out += c; if (c === "]") inClass = false; }
+      else if (c === "[") { filled = true; out += c; inClass = true; if (src[i + 1] === "^") out += src[++i]; if (src[i + 1] === "]") out += src[++i]; }
+      else if (c === "\n") {
+        // a blank line after comments before any regex: those comments are a header, about the whole thing
+        if (!filled && !out.length && comments.length) comments.forEach((k) => { k.header = true; });
+        lineStart = out.length; lines.push(lineStart); filled = false;
+      }
+      else if (/\s/.test(c)) continue;
+      else if (c === "#") {
+        const end = src.indexOf("\n", i);
+        const text = src.slice(i + 1, end < 0 ? src.length : end).trim();
+        if (text) comments.push({ text, at: out.length, lineStart, own: out.length === lineStart });
+        filled = true;
+        i = (end < 0 ? src.length : end) - 1; // the line break itself starts the next line
+      }
+      else { out += c; filled = true; }
+    }
+    return { src: out, comments, lines };
+  };
+
+  /** Python's spellings JavaScript does not take: (?P<name>…) and (?P=name). */
+  RR.fromPython = function (src, notes, shifts) {
+    let out = "", inClass = false, changed = false;
+    for (let i = 0; i < src.length; i++) {
+      const c = src[i];
+      if (c === "\\") { out += c + (src[i + 1] || ""); i++; continue; }
+      if (inClass) { out += c; if (c === "]") inClass = false; continue; }
+      if (c === "[") { out += c; inClass = true; if (src[i + 1] === "^") out += src[++i]; if (src[i + 1] === "]") out += src[++i]; continue; }
+      const m = c === "(" && /^\(\?P(<|=)([A-Za-z_][A-Za-z0-9_]*)(>|\))/.exec(src.slice(i));
+      if (m && (m[1] === "<") === (m[3] === ">")) {
+        const put = m[1] === "<" ? `(?<${m[2]}>` : `\\k<${m[2]}>`;
+        if (shifts) shifts.push({ at: i, d: put.length - m[0].length }); // so offsets found before can be moved
+        out += put;
+        i += m[0].length - 1;
+        changed = true;
+      } else out += c;
+    }
+    if (changed && notes) notes.push("(?P<name>…) and (?P=name) are Python's way of writing (?<name>…) and \\k<name>.");
+    return out;
+  };
+
+  // --- starting points -------------------------------------------------------------------------
+  RR.presets = {
+    "Your example: loc-abc-wxyz": () => ({ whole: true, name: "", items: [
+      RR.make("text", { text: "loc" }), RR.make("text", { text: "-" }),
+      RR.make("choice", { options: [[RR.make("text", { text: "abc" })], [RR.make("text", { text: "def" })]] }),
+      RR.make("text", { text: "-" }), RR.make("chars", { min: 4, max: 4 })] }),
+    "Resource group: rg-<app>-<env>": () => ({ whole: true, name: "resource_group", items: [
+      RR.make("text", { text: "rg-" }), RR.make("chars", { digits: true, min: 2, max: 12 }), RR.make("text", { text: "-" }),
+      RR.make("choice", { options: [[RR.make("text", { text: "dev" })], [RR.make("text", { text: "tst" })], [RR.make("text", { text: "prd" })]] }),
+      RR.make("choice", { options: [[RR.make("text", { text: "-" }), RR.make("chars", { lower: false, digits: true, min: 2, max: 2 })], []] })] }),
+    "Storage account: st + 3–22 letters/digits": () => ({ whole: true, name: "storage_account", items: [
+      RR.make("text", { text: "st" }), RR.make("chars", { digits: true, min: 3, max: 22 })] }),
+    "Empty": () => ({ whole: true, name: "", items: [] }),
+  };
+})((window.RR = window.RR || {}));
+
+</script>
+  <script>
+/* Railroad regex builder: the diagram (SVG), the selected-piece pane, the output panes and building from examples.
+   Each top-level piece has a section colour, shared by the strip under it in the diagram, its part of the regex and
+   the characters it matched in the examples. */
+(function (RR) {
+  "use strict";
+
+  const SVGNS = "http://www.w3.org/2000/svg";
+  const BOX_H = 30, GAP = 30, PAD = 12, ARC = 10, VGAP = 14, LOOP = 14, BYPASS = 14, MARGIN = 24;
+  const STORE = "rr-pattern-v1";
+
+  // --- small helpers -----------------------------------------------------------------------------
+  function h(tag, attrs, ...kids) {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v === null || v === undefined || v === false) continue;
+      if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+      else if (k === "dataset") Object.assign(e.dataset, v);
+      else if (k in e && typeof v !== "string") e[k] = v;
+      else e.setAttribute(k, v === true ? "" : v);
+    }
+    for (const c of kids.flat(Infinity)) if (c !== null && c !== undefined && c !== false) e.append(c instanceof Node ? c : String(c));
+    return e;
+  }
+  function s(tag, attrs, ...kids) {
+    const e = document.createElementNS(SVGNS, tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v === null || v === undefined) continue;
+      if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v);
+    }
+    for (const c of kids) e.append(c instanceof Node ? c : document.createTextNode(String(c)));
+    return e;
+  }
+  const canvas = document.createElement("canvas").getContext("2d");
+  function textWidth(text, font) { canvas.font = font; return canvas.measureText(text).width; }
+  const MONO = "13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+  const SANS = "11px system-ui, sans-serif";
+
+  // --- state -------------------------------------------------------------------------------------
+  let pattern = load();
+  let selected = null;           // id of the piece being edited
+  let range = [];                // ids of a run of pieces picked with Shift+click (2 or more), for grouping
+  const isSelected = (id) => id === selected || range.includes(id);
+  const undo = [], redo = [];
+  let lastKey = null, lastAt = 0;
+
+  function load() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORE));
+      if (saved && Array.isArray(saved.items)) { RR.syncIds(saved); return saved; }
+    } catch (_) { /* start fresh */ }
+    return RR.presets["Your example: loc-abc-wxyz"]();
+  }
+  function save() { try { localStorage.setItem(STORE, JSON.stringify(pattern)); } catch (_) { /* private mode */ } }
+
+  /** Change the pattern. Edits with the same key in quick succession (typing) are one undo step. */
+  function change(fn, key) {
+    const now = Date.now();
+    if (!(key && key === lastKey && now - lastAt < 1500)) { undo.push(JSON.stringify(pattern)); redo.length = 0; }
+    lastKey = key || null; lastAt = now;
+    fn();
+    save();
+    render();
+  }
+  function restore(from, to) {
+    if (!from.length) return;
+    to.push(JSON.stringify(pattern));
+    pattern = JSON.parse(from.pop());
+    lastKey = null;
+    if (selected && !RR.find(pattern.items, selected)) selected = null;
+    range = [];
+    save();
+    render();
+    openEditor();
+  }
+
+  // --- layout --------------------------------------------------------------------------------
+  // Each layout: { w, up, down, render(layers, x, y) } where y is the track line, up/down the room above/below it.
+
+  function line(L, x1, y, x2) { L.lines.append(s("path", { d: `M${x1} ${y}H${x2}`, class: "rr-track" })); }
+
+  function plus(L, x, y, list, index) {
+    const g = s("g", { class: "rr-plus", transform: `translate(${x} ${y})`, role: "button", tabindex: "0",
+      "aria-label": "Add a piece here", "data-testid": "rr-plus",
+      onclick: (e) => { e.stopPropagation(); openInsertMenu(list, index, g); },
+      onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openInsertMenu(list, index, g); } } },
+    s("circle", { r: 8 }), s("path", { d: "M-4 0H4M0 -4V4" }));
+    L.plus.append(g);
+  }
+
+  const WRAP_RET = 40;   // between the rows of a wrapped sequence: the line back to the left runs through the middle
+  const MIN_ROOM = 400;  // a sequence with less room than this is not wrapped (rows that narrow are harder to read than panning)
+
+  /** Pieces one after another. Wider than `room` (when given), they wrap into rows inside it: the track runs down from
+      the end of a row, back to the left and into the next row. After the last row it climbs the right-hand side back
+      to the first row's level, so it leaves where a sequence on one line would; or, with `drop`, where nothing needs
+      it back at that level, it leaves from the last row (`exitDy` below where it came in), straight on to what follows.
+      A piece that itself leaves lower ends its row. */
+  function layoutSeq(items, room, drop) {
+    const one = items.length === 1; // one piece: nothing to wrap here, but the piece itself may wrap inside
+    const inner = room === undefined || room < MIN_ROOM ? undefined : one ? room : room - 6 * ARC;
+    const parts = items.map((n) => layoutNode(n, inner === undefined ? undefined : inner - 2 * GAP, one ? drop : true));
+    if (!parts.length) {
+      const w = GAP * 1.4;
+      return { w, up: 10, down: 10, render(L, x, y) { line(L, x, y, x + w); plus(L, x + w / 2, y, items, 0); } };
+    }
+    const w = GAP + parts.reduce((t, p) => t + p.w + GAP, 0);
+    if (inner === undefined || one || w <= room) return {
+      w, up: Math.max(...parts.map((p) => p.up)), down: Math.max(...parts.map((p) => p.down)),
+      exitDy: one ? parts[0].exitDy || 0 : 0,
+      render(L, x, y) {
+        let cx = x;
+        line(L, cx, y, cx + GAP); plus(L, cx + GAP / 2, y, items, 0); cx += GAP;
+        parts.forEach((p, i) => {
+          p.render(L, cx, y); cx += p.w;
+          const ey = y + (p.exitDy || 0);
+          line(L, cx, ey, cx + GAP); plus(L, cx + GAP / 2, ey, items, i + 1); cx += GAP;
+        });
+      },
+    };
+    // wrapped: each row's width, room above and below, how far below the first row its track runs, and how much lower
+    // it leaves (when its last piece leaves lower)
+    const lay = [];
+    for (const [from, to] of rows(parts, inner)) {
+      const ps = parts.slice(from, to), prev = lay[lay.length - 1];
+      const row = { from, to, w: GAP + ps.reduce((t, p) => t + p.w + GAP, 0), up: Math.max(10, ...ps.map((p) => p.up)),
+        down: Math.max(10, ...ps.map((p) => p.down)), exit: ps[ps.length - 1].exitDy || 0 };
+      row.dy = prev ? prev.dy + prev.down + WRAP_RET + row.up : 0;
+      lay.push(row);
+    }
+    const last = lay[lay.length - 1];
+    const maxW = Math.max(...lay.map((r) => r.w));
+    const W = maxW + (drop ? 4 : 6) * ARC;
+    return {
+      w: W, up: lay[0].up, down: last.dy + last.down, wrapped: lay.length, exitDy: drop ? last.dy + last.exit : 0,
+      render(L, x, y) {
+        const xs = x + 3 * ARC, xl = x + ARC, xr = xs + maxW + 2 * ARC; // rows start at xs; back left along xl; up along xr
+        line(L, x, y, xs);
+        lay.forEach((row, r) => {
+          const ry = y + row.dy;
+          let cx = xs, ey = ry;
+          line(L, cx, ry, cx + GAP);
+          if (r === 0) plus(L, cx + GAP / 2, ry, items, 0);
+          cx += GAP;
+          for (let i = row.from; i < row.to; i++) {
+            parts[i].render(L, cx, ry); cx += parts[i].w;
+            ey = ry + (parts[i].exitDy || 0);
+            line(L, cx, ey, cx + GAP); plus(L, cx + GAP / 2, ey, items, i + 1); cx += GAP;
+          }
+          const next = lay[r + 1];
+          if (next) {
+            const ny = y + next.dy, my = ry + row.down + WRAP_RET / 2;
+            L.lines.append(s("path", { class: "rr-track rr-wrap", "data-testid": "rr-inner-wrap",
+              d: `M${cx} ${ey}Q${cx + ARC} ${ey} ${cx + ARC} ${ey + ARC}V${my - ARC}Q${cx + ARC} ${my} ${cx} ${my}` +
+                 `H${xl + ARC}Q${xl} ${my} ${xl} ${my + ARC}V${ny - ARC}Q${xl} ${ny} ${xl + ARC} ${ny}H${xs}` }));
+            const mx = (cx + xl) / 2;
+            L.lines.append(s("path", { class: "rr-arrowhead", d: `M${mx + 4} ${my - 4}L${mx - 2} ${my}L${mx + 4} ${my + 4}` }));
+          } else if (drop) {
+            line(L, cx, ey, x + W); // straight on from the last row
+          } else {
+            // the last row: along to the right-hand side and up it, out at the first row's level
+            L.lines.append(s("path", { class: "rr-track rr-wrap", "data-testid": "rr-inner-rise",
+              d: `M${cx} ${ey}H${xr - ARC}Q${xr} ${ey} ${xr} ${ey - ARC}V${y + ARC}Q${xr} ${y} ${xr + ARC} ${y}H${x + W}` }));
+            const my = (y + ey) / 2;
+            L.lines.append(s("path", { class: "rr-arrowhead", d: `M${xr - 4} ${my + 3}L${xr} ${my - 3}L${xr + 4} ${my + 3}` }));
+          }
+        });
+      },
+    };
+  }
+
+  // per render: capture numbers, and the groups a "same text again" piece points at
+  let nums = new Map(), linked = new Set();
+  const refLabel = (n) => {
+    const g = RR.refTarget(pattern, n);
+    return !g ? "same as (removed group)" : g.name ? `same as ${g.name}` : `same as group ${nums.get(g.id) || "?"}`;
+  };
+
+  function boxLabel(n) {
+    if (n.type === "edge") return (RR.EDGES[n.at] || RR.EDGES.start)[2];
+    if (n.type === "ref") return refLabel(n);
+    if (n.type === "text") return n.text ? n.text.replace(/ /g, "␣") : "empty";
+    if (n.type === "any") return "any character";
+    if (n.type === "raw") return ({ "\\b": "word edge \\b", "\\B": "not word edge \\B", "^": "start ^", "$": "end $" })[n.re] || n.re || "empty";
+    const parts = [];
+    let extra = Array.from(new Set(Array.from(n.extra || ""))).join("");
+    const WHITE = " \t\n\r\f\v";
+    if (Array.from(WHITE).every((c) => extra.includes(c))) { parts.push("space"); extra = Array.from(extra).filter((c) => !WHITE.includes(c)).join(""); }
+    if (n.lower) parts.push("a–z");
+    if (n.upper) parts.push("A–Z");
+    if (n.digits) parts.push("0–9");
+    const shown = RR.spans(extra).map((x) => (x.ch ? ({ " ": "␣", "\t": "⇥", "\n": "↵", "\r": "␍" })[x.ch] || x.ch : `${x.from}–${x.to}`));
+    const ranges = shown.filter((x) => x.length > 1 && x.includes("–")), single = shown.filter((x) => !(x.length > 1 && x.includes("–")));
+    parts.push(...ranges);
+    if (single.length) parts.push(single.join(""));
+    const label = parts.length ? parts.join(" ") : n.not ? "anything" : "nothing";
+    return n.not ? `not ${label}` : label;
+  }
+
+  function layoutBox(n) {
+    const label = boxLabel(n);
+    const mono = n.type === "text" || n.type === "raw" || (n.type === "chars" && !n.lower && !n.upper && !n.digits && !n.not);
+    const w = Math.max(40, textWidth(label, mono ? MONO : "13px system-ui, sans-serif") + PAD * 2);
+    return {
+      w, up: BOX_H / 2, down: BOX_H / 2,
+      render(L, x, y) {
+        const broken = n.type === "ref" && !RR.refTarget(pattern, n);
+        const cls = `rr-node rr-${n.type}${n.not ? " rr-not" : ""}${isSelected(n.id) ? " rr-selected" : ""}${n.type === "text" && !n.text ? " rr-empty" : ""}${broken ? " rr-broken" : ""}`;
+        if (n.type === "ref") L.refs.push({ n, x, y, w });
+        const g = s("g", { class: cls, "data-id": n.id, "data-testid": "rr-node", "data-type": n.type, role: "button", tabindex: "0",
+          onclick: (e) => { e.stopPropagation(); select(n.id, e.shiftKey); },
+          onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); select(n.id); } } },
+        s("title", {}, RR.describeNode(n)),
+        s("rect", { x, y: y - BOX_H / 2, width: w, height: BOX_H, rx: n.type === "text" || n.type === "edge" ? BOX_H / 2 : 5 }),
+        s("text", { x: x + w / 2, y: y + 4.5, class: mono ? "rr-mono" : "" }, label));
+        L.shapes.append(g);
+      },
+    };
+  }
+
+  const XW = 24; // room for a branch's red ×
+
+  /** Remove one option (branch) of a choice, asking first when it holds more than one piece; removing the last one
+      removes the choice. */
+  function removeOption(choice, list, after) {
+    if (choice.options.indexOf(list) < 0) return;
+    let count = 0;
+    RR.walk(list, () => { count++; });
+    const remove = () => {
+      const i = choice.options.indexOf(list);
+      if (i < 0) return;
+      change(() => {
+        choice.options.splice(i, 1);
+        if (!choice.options.length) { const at = RR.find(pattern.items, choice.id); if (at) at.list.splice(at.index, 1); }
+      });
+      if (selected && !RR.find(pattern.items, selected)) select(null);
+      if (after) after();
+    };
+    if (count > 1) ask(`Remove this option and its ${count} pieces?`, RR.describe(list), "Remove", remove);
+    else remove();
+  }
+
+  /** An in-page yes / no question (a modal <dialog>): Escape, the backdrop or Keep says no. */
+  function ask(question, detail, yes, onYes) {
+    const back = document.activeElement;
+    let done = false;
+    // the answer acts at once (the dialog's own close event comes a moment later)
+    const finish = (ok) => {
+      if (done) return;
+      done = true;
+      if (dialog.open) dialog.close();
+      dialog.remove();
+      if (back && back.isConnected) back.focus();
+      if (ok) onYes();
+    };
+    const dialog = h("dialog", { class: "rr-ask", "data-testid": "rr-ask", "aria-labelledby": "rr-ask-q" },
+      h("p", { id: "rr-ask-q", class: "rr-ask-q" }, question),
+      detail ? h("p", { class: "rr-ask-detail", "data-testid": "rr-ask-detail" }, detail) : null,
+      h("div", { class: "rr-ask-buttons" },
+        h("button", { type: "button", "data-testid": "rr-ask-no", onclick: () => finish(false) }, "Keep"),
+        h("button", { type: "button", class: "rr-ask-yes", "data-testid": "rr-ask-yes", onclick: () => finish(true) }, yes)));
+    dialog.addEventListener("click", (e) => { if (e.target === dialog) finish(false); });   // a click on the backdrop
+    dialog.addEventListener("close", () => finish(false));                                 // Escape
+    document.body.append(dialog);
+    dialog.showModal();
+    dialog.querySelector("[data-testid=rr-ask-no]").focus();
+  }
+
+  /** A red × at (x, y) that removes an option of a choice. */
+  function removeOptionButton(L, x, y, choice, list, empty) {
+    const label = empty ? "Remove this empty option (then the choice can no longer be left out)" : "Remove this whole option";
+    L.plus.append(s("g", { class: `rr-remove-option${empty ? " rr-remove-empty" : ""}`, transform: `translate(${x} ${y})`, role: "button", tabindex: "0",
+      "aria-label": label, "data-testid": empty ? "rr-remove-empty" : "rr-remove-branch",
+      onclick: (e) => { e.stopPropagation(); removeOption(choice, list); },
+      onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); removeOption(choice, list); } } },
+    s("title", {}, label), s("circle", { r: 8 }), s("path", { d: "M-3.5 -3.5L3.5 3.5M3.5 -3.5L-3.5 3.5" })));
+  }
+
+  /** An option with nothing in it (the choice can be left out): a + to fill it and a red × to remove it. */
+  function layoutEmptyOption(choice, list) {
+    const w = GAP * 1.4 + 26;
+    return {
+      w, up: 10, down: 10, empty: true,
+      render(L, x, y) {
+        line(L, x, y, x + w);
+        plus(L, x + GAP * 0.7, y, list, 0);
+        removeOptionButton(L, x + w - 13, y, choice, list, true);
+      },
+    };
+  }
+
+  function layoutChoice(n, room) {
+    const branchRoom = room === undefined ? undefined : room - 4 * ARC - XW;
+    const branches = n.options.map((o) => (o.length ? layoutSeq(o, branchRoom) : layoutEmptyOption(n, o)));
+    const addW = textWidth("+ option", SANS) + PAD * 2;
+    const add = { w: addW, up: 10, down: 10 };
+    const W = Math.max(addW, ...branches.map((b) => b.w + (b.empty ? 0 : XW))); // filled branches get a red × at their end
+    const offsets = [0];
+    for (let i = 1; i < branches.length; i++) offsets.push(offsets[i - 1] + branches[i - 1].down + VGAP + branches[i].up);
+    const last = branches[branches.length - 1];
+    const addOff = (branches.length ? offsets[offsets.length - 1] + last.down : 0) + VGAP + add.up;
+    const w = W + ARC * 4;
+    const up = (branches.length ? branches[0].up : 10) + 18; // room for the "one of" tab
+    const down = addOff + add.down + 6;
+    return {
+      w, up, down,
+      render(L, x, y) {
+        const sel = isSelected(n.id) ? " rr-selected" : "";
+        const frame = s("g", { class: `rr-choice${sel}`, "data-id": n.id, "data-testid": "rr-choice", role: "button", tabindex: "0",
+          onclick: (e) => { e.stopPropagation(); select(n.id, e.shiftKey); },
+          onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); select(n.id); } } },
+        s("rect", { x: x + ARC - 4, y: y - up + 2, width: w - 2 * ARC + 8, height: up + down - 2, rx: 8, class: "rr-choice-frame" }),
+        s("text", { x: x + ARC + 4, y: y - up + 13, class: "rr-choice-tab" }, "one of ▾"));
+        L.frames.append(frame);
+        const right = x + w;
+        branches.forEach((b, i) => {
+          const yi = y + offsets[i];
+          if (i === 0) line(L, x, y, x + 2 * ARC);
+          else L.lines.append(s("path", { class: "rr-track", d: `M${x} ${y}Q${x + ARC} ${y} ${x + ARC} ${y + ARC}V${yi - ARC}Q${x + ARC} ${yi} ${x + 2 * ARC} ${yi}` }));
+          b.render(L, x + 2 * ARC, yi);
+          line(L, x + 2 * ARC + b.w, yi, right - 2 * ARC);
+          if (!b.empty) removeOptionButton(L, right - 2 * ARC - XW / 2, yi, n, n.options[i], false);
+          if (i === 0) line(L, right - 2 * ARC, y, right);
+          else L.lines.append(s("path", { class: "rr-track", d: `M${right - 2 * ARC} ${yi}Q${right - ARC} ${yi} ${right - ARC} ${yi - ARC}V${y + ARC}Q${right - ARC} ${y} ${right} ${y}` }));
+        });
+        // the grey "add an option" branch
+        const ya = y + addOff;
+        L.lines.append(s("path", { class: "rr-track rr-ghost", d: `M${x} ${y}Q${x + ARC} ${y} ${x + ARC} ${y + ARC}V${ya - ARC}Q${x + ARC} ${ya} ${x + 2 * ARC} ${ya}H${right - 2 * ARC}Q${right - ARC} ${ya} ${right - ARC} ${ya - ARC}V${y + ARC}Q${right - ARC} ${y} ${right} ${y}` }));
+        const ax = x + 2 * ARC + (W - addW) / 2;
+        L.plus.append(s("g", { class: "rr-add-option", role: "button", tabindex: "0", "data-testid": "rr-add-option",
+          onclick: (e) => { e.stopPropagation(); addOption(n, e.currentTarget); },
+          onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); addOption(n, e.currentTarget); } } },
+        s("rect", { x: ax, y: ya - 10, width: addW, height: 20, rx: 10 }), s("text", { x: ax + addW / 2, y: ya + 4 }, "+ option")));
+      },
+    };
+  }
+
+  function repeatLabel(min, max) {
+    if (max === null) return min === 0 ? "any number of times" : min === 1 ? "once or more" : `${min} or more times`;
+    if (min === max) return `${min} times`;
+    if (min === 0 && max === 1) return "optional";
+    return `${min}–${max} times`;
+  }
+
+  /** A group: its pieces on one track inside a frame, so the frame can be made optional or repeated as one. */
+  function layoutGroup(n, room, drop) {
+    const seq = layoutSeq(n.items, room === undefined ? undefined : room - 2 * ARC, drop);
+    const tab = n.look ? `${RR.LOOKS[n.look][1]} ▾` : n.name ? `saved as ${n.name} ▾` : n.capture ? `group ${nums.get(n.id) || "?"} (captured) ▾` : "group ▾";
+    const tabW = textWidth(tab, "600 11px system-ui, sans-serif") + 16;
+    const w = Math.max(seq.w + ARC * 2, n.look || n.name || n.capture ? tabW : 0), up = seq.up + 18, down = seq.down + 6;
+    return {
+      w, up, down, exitDy: seq.exitDy || 0,
+      render(L, x, y) {
+        const kind = (n.look ? " rr-look" : n.name ? " rr-named" : "") + (linked.has(n.id) ? " rr-linked" : "");
+        if (linked.has(n.id)) L.groups.set(n.id, { x: x + 2, top: y - up + 2, bottom: y + down, w: w - 4 });
+        const frame = s("g", { class: `rr-choice rr-group${kind}${isSelected(n.id) ? " rr-selected" : ""}`, "data-id": n.id, "data-testid": "rr-group",
+          role: "button", tabindex: "0",
+          onclick: (e) => { e.stopPropagation(); select(n.id, e.shiftKey); },
+          onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); select(n.id); } } },
+        s("rect", { x: x + 2, y: y - up + 2, width: w - 4, height: up + down - 2, rx: 8, class: "rr-choice-frame" }),
+        s("title", {}, RR.describeNode(n)),
+        s("text", { x: x + 8, y: y - up + 13, class: "rr-choice-tab", "data-testid": "rr-group-tab" }, tab));
+        L.frames.append(frame);
+        const sx = x + (w - seq.w) / 2;
+        line(L, x, y, sx);
+        seq.render(L, sx, y);
+        line(L, sx + seq.w, y + (seq.exitDy || 0), x + w);
+      },
+    };
+  }
+
+  /** One piece, with its bypass (optional) and loop (repeated). `room`: the most width it should take; groups and
+      options inside it wrap to fit. */
+  // --- comments (from a verbose regex, or typed in the pane): a few lines in italics over their piece ---------
+  const NOTE_FONT = "italic 11px system-ui, sans-serif", NOTE_LH = 13, NOTE_W = 170;
+
+  /** A comment as lines of at most `width` (at least NOTE_W) units: { lines, w }. Each line of the comment starts "# ". */
+  function noteLines(text, width) {
+    const max = Math.max(NOTE_W, width), lines = [];
+    for (const para of String(text).split("\n")) {
+      let cur = "#";
+      for (const word of para.split(/\s+/).filter(Boolean)) {
+        const next = `${cur} ${word}`;
+        if (cur !== "#" && textWidth(next, NOTE_FONT) > max) { lines.push(cur); cur = word; } else cur = next;
+      }
+      lines.push(cur);
+    }
+    return { lines, w: Math.max(...lines.map((l) => textWidth(l, NOTE_FONT))) };
+  }
+
+  function drawNote(L, lines, x, top, anchor, id) {
+    L.labels.append(s("text", { class: "rr-note", "data-testid": "rr-note", "data-for": id, "text-anchor": anchor },
+      ...lines.map((l, k) => s("tspan", { x, y: top + NOTE_LH * (k + 1) - 2 }, l))));
+  }
+
+  /** A piece with its comment over it; the piece is centred if the comment is the wider. */
+  function withNote(core, n) {
+    const { lines, w: tw } = noteLines(n.note, core.w - 8);
+    const label = n.min === 0 && !RR.fixed(n) ? 12 : 0; // an "optional" label stands above its bypass line
+    const W = Math.max(core.w, tw + 8), extra = lines.length * NOTE_LH + 6 + label, dx = (W - core.w) / 2;
+    return {
+      w: W, up: core.up + extra, down: core.down, exitDy: core.exitDy || 0,
+      render(L, x, y) {
+        if (dx) { line(L, x, y, x + dx); line(L, x + dx + core.w, y + (core.exitDy || 0), x + W); }
+        core.render(L, x + dx, y);
+        drawNote(L, lines, x + W / 2, y - core.up - extra, "middle", n.id);
+      },
+    };
+  }
+
+  /** `drop`: it may leave lower than it came in (see layoutSeq), if nothing after it needs it level. */
+  function layoutNode(n, room, drop) {
+    // wrap only what does not fit as it is, from the outside in, so small groups deep inside stay on one line
+    const natural = layoutPiece(n);
+    const core = room === undefined || natural.w <= room ? natural : layoutPiece(n, room, drop);
+    return n.note ? withNote(core, n) : core;
+  }
+
+  function layoutPiece(n, room, drop) {
+    const check = RR.fixed(n); // a check or an edge is never repeated
+    const optional = n.min === 0 && !check;
+    const loops = (n.max === null || n.max > 1) && !check;
+    const side = optional || loops ? ARC * 2 : 0;
+    const innerRoom = room === undefined ? undefined : room - side * 2;
+    // a bypass or a loop joins both ends at one level: only a piece with neither may leave lower
+    const inner = n.type === "choice" ? layoutChoice(n, innerRoom) : n.type === "group" ? layoutGroup(n, innerRoom, drop && !side) : layoutBox(n);
+    const label = (n.min === 1 && n.max === 1) || check ? "" : repeatLabel(n.min, n.max) + (n.lazy && n.min !== n.max ? ", fewest" : "");
+    const w = inner.w + side * 2;
+    const up = inner.up + (optional ? BYPASS : 0);
+    const down = inner.down + (loops ? LOOP + 14 : optional ? 0 : 0);
+    return {
+      w, up, down, exitDy: side ? 0 : inner.exitDy || 0,
+      render(L, x, y) {
+        if (side) { line(L, x, y, x + side); line(L, x + w - side, y, x + w); }
+        inner.render(L, x + side, y);
+        const r = x + w;
+        if (optional) {
+          const by = y - inner.up - BYPASS + 4;
+          L.lines.append(s("path", { class: "rr-track rr-bypass", d: `M${x} ${y}Q${x + ARC} ${y} ${x + ARC} ${y - ARC}V${by + ARC}Q${x + ARC} ${by} ${x + 2 * ARC} ${by}H${r - 2 * ARC}Q${r - ARC} ${by} ${r - ARC} ${by + ARC}V${y - ARC}Q${r - ARC} ${y} ${r} ${y}` }));
+          if (!loops) L.labels.append(s("text", { x: x + w / 2, y: by - 4, class: "rr-repeat" }, n.lazy ? "optional, fewest" : "optional"));
+        }
+        if (loops) {
+          const ly = y + inner.down + LOOP;
+          L.lines.append(s("path", { class: "rr-track rr-loop",
+            d: `M${r - side} ${y}Q${r - ARC} ${y} ${r - ARC} ${y + ARC}V${ly - ARC}Q${r - ARC} ${ly} ${r - 2 * ARC} ${ly}H${x + 2 * ARC}Q${x + ARC} ${ly} ${x + ARC} ${ly - ARC}V${y + ARC}Q${x + ARC} ${y} ${x + side} ${y}` }));
+          const mx = x + w / 2; // arrow: the loop runs back to the left
+          L.lines.append(s("path", { class: "rr-arrowhead", d: `M${mx + 3} ${ly - 4}L${mx - 3} ${ly}L${mx + 3} ${ly + 4}` }));
+          L.labels.append(s("text", { x: x + w / 2, y: ly + 13, class: "rr-repeat", "data-testid": "rr-repeat" }, label));
+        }
+      },
+    };
+  }
+
+  // --- render ------------------------------------------------------------------------------------
+  const els = {};
+
+  const MIN_SCALE = 1.15, MAX_SCALE = 1.5; // never smaller than this: long diagrams wrap into rows instead
+  const STRIP = 18;                        // room under a row for its section strips
+  const RETURN = 64;                       // room between rows: the line back to the left runs through the middle
+
+  /** Top-level pieces in rows that fit `room` (diagram units): [[from, to), ...]. */
+  function rows(parts, room) {
+    const out = [];
+    let from = 0, w = GAP;
+    parts.forEach((p, i) => {
+      if (i > from && (w + p.w + GAP > room || parts[i - 1].exitDy)) { out.push([from, i]); from = i; w = GAP; } // after one that leaves lower: a new row
+      w += p.w + GAP;
+    });
+    out.push([from, parts.length]);
+    return out;
+  }
+
+  const LINK = 22; // room above a row for the dotted line from a "same text again" piece back to its group
+
+  function render() {
+    const { svg, width, height, lay } = drawDiagram(Math.max(300, els.diagram.clientWidth - 20));
+    const scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, Math.max(300, els.diagram.clientWidth - 20) / width)); // use the room there is
+    base = { w: width * scale, h: height * scale };                         // its size at 100%; the zoom is on top
+    Object.entries({ width: Math.round(base.w * zoom), height: Math.round(base.h * zoom), "data-testid": "rr-diagram", "data-rows": lay.length })
+      .forEach(([k, v]) => svg.setAttribute(k, v));
+    svg.addEventListener("click", () => select(null));
+    els.diagram.replaceChildren(svg);
+    els.minimap.replaceChildren(); // drawn again from the new diagram when it is shown
+    showZoom();
+    updateMap();
+    renderOutput();
+    refreshEditor();
+  }
+
+  /** The diagram as an SVG laid out for `avail` pixels: at the smallest scale (MIN_SCALE) on the page, or at `scale`
+      (1 for an export). { svg, width, height, lay }: its size in diagram units and its rows. */
+  function drawDiagram(avail, scale) {
+    const items = pattern.items;
+    nums = RR.numbers(pattern);
+    linked = new Set();
+    RR.walk(items, (n) => { if (n.type === "ref" && n.to) linked.add(n.to); });
+    const hasRef = (n) => { let f = false; RR.walk([n], (m) => { if (m.type === "ref") f = true; }); return f; };
+    const startW = 30, endW = 30;
+    const x0 = MARGIN, left = x0 + startW;
+    const room = avail / (scale || MIN_SCALE) - left - endW - MARGIN; // the track's width per row at the smallest size
+    const parts = items.map((n) => layoutNode(n, room - 2 * GAP, true)); // a piece wider than a row wraps inside itself
+    const spans = parts.length ? rows(parts, room) : [[0, 0]];
+    // comments on the start and the end (^ and $ of a verbose regex): over the first and the last row
+    const startNote = pattern.startNote ? noteLines(pattern.startNote, 0).lines : null;
+    const endNote = pattern.endNote ? noteLines(pattern.endNote, 0).lines : null;
+    const noteH = (ls) => (ls ? ls.length * NOTE_LH + 8 : 0);
+    // each row: its width, room above and below, and where its track runs
+    let y = MARGIN + 10;
+    const lay = spans.map(([from, to], r) => {
+      const ps = parts.slice(from, to);
+      const w = GAP + ps.reduce((t, p) => t + p.w + GAP, 0);
+      const up = Math.max(10, ...ps.map((p) => p.up)) + (items.slice(from, to).some(hasRef) ? LINK : 0) +
+        Math.max(r === 0 ? noteH(startNote) : 0, r === spans.length - 1 ? noteH(endNote) : 0);
+      const down = Math.max(10, ...ps.map((p) => p.down));
+      y += up + (r ? RETURN : 0);
+      const row = { from, to, w: parts.length ? w : GAP * 1.4, up, down, y, exit: ps.length ? ps[ps.length - 1].exitDy || 0 : 0 };
+      y += down + STRIP;
+      return row;
+    });
+    const width = left + Math.max(...lay.map((r) => r.w)) + endW + MARGIN;
+    const height = y + MARGIN - 4;
+    const svg = s("svg", { viewBox: `0 0 ${width} ${height}` });
+    const L = { frames: s("g"), lines: s("g"), shapes: s("g"), labels: s("g"), plus: s("g"), links: s("g"), refs: [], groups: new Map() };
+    svg.append(L.frames, L.lines, L.links, L.shapes, L.labels, L.plus);
+    const y0 = lay[0].y;
+    L.shapes.append(s("g", { class: "rr-end" }, s("circle", { cx: x0 + 8, cy: y0, r: 7 }), s("text", { x: x0 + 8, y: y0 - 14 }, "start")));
+    if (startNote) drawNote(L, startNote, x0, y0 - lay[0].up, "start", "start");
+    line(L, x0 + 15, y0, left);
+    lay.forEach((row, r) => {
+      let cx = left;
+      if (!parts.length) { line(L, cx, row.y, cx + row.w); plus(L, cx + row.w / 2, row.y, items, 0); cx += row.w; }
+      else {
+        line(L, cx, row.y, cx + GAP);
+        if (r === 0) plus(L, cx + GAP / 2, row.y, items, 0); // later rows: the + at the end of the row before is this place
+        cx += GAP;
+        for (let i = row.from; i < row.to; i++) {
+          parts[i].render(L, cx, row.y);
+          // a strip in each top-level piece's section colour, the same colour as its characters in the matches
+          L.frames.append(s("rect", { x: cx + 2, y: row.y + row.down + 8, width: Math.max(4, parts[i].w - 4), height: 4, rx: 2,
+            class: `rr-strip rr-sec-${i % RR.SECTION_COLOURS}`, "data-testid": "rr-strip", "data-section": i }));
+          cx += parts[i].w;
+          const ey = row.y + (parts[i].exitDy || 0);
+          line(L, cx, ey, cx + GAP); plus(L, cx + GAP / 2, ey, items, i + 1); cx += GAP;
+        }
+      }
+      const next = lay[r + 1];
+      if (next) {
+        // down from the end of this row, back to the left, and down into the start of the next
+        const xr = cx, xl = left - ARC * 2, ey = row.y + row.exit; // from where the row leaves (lower, after a wrapped group)
+        const yr = row.y + row.down + STRIP + (next.y - next.up - row.y - row.down - STRIP) / 2;
+        L.lines.append(s("path", { class: "rr-track rr-wrap", "data-testid": "rr-wrap",
+          d: `M${xr} ${ey}Q${xr + ARC} ${ey} ${xr + ARC} ${ey + ARC}V${yr - ARC}Q${xr + ARC} ${yr} ${xr} ${yr}` +
+             `H${xl + ARC}Q${xl} ${yr} ${xl} ${yr + ARC}V${next.y - ARC}Q${xl} ${next.y} ${xl + ARC} ${next.y}H${left}` }));
+        const mx = (xr + xl) / 2; // arrow: the line back runs to the left
+        L.lines.append(s("path", { class: "rr-arrowhead", d: `M${mx + 4} ${yr - 4}L${mx - 2} ${yr}L${mx + 4} ${yr + 4}` }));
+      } else {
+        const ye = row.y + row.exit;
+        line(L, cx, ye, cx + endW - 15);
+        const xe = cx + endW - 8;
+        L.shapes.append(s("g", { class: "rr-end" }, s("circle", { cx: xe, cy: ye, r: 7, class: "rr-end-ring" }),
+          s("circle", { cx: xe, cy: ye, r: 3.5 }), s("text", { x: xe, y: ye - 14 }, "end")));
+        if (endNote) drawNote(L, endNote, xe + 8, row.y - row.up, "end", "end");
+      }
+    });
+    drawLinks(L, lay);
+    return { svg, width, height, lay: lay.map((r) => Object.assign({}, r, { bottom: r.y + r.down + STRIP })) };
+  }
+
+  // --- the view: zoom, drag to pan, and a map of the whole diagram ------------------------------------
+  let zoom = 1, base = { w: 0, h: 0 };
+  const ZOOM_MIN = 0.1, ZOOM_MAX = 4;
+
+  function showZoom() { els.zoomLevel.textContent = `${Math.round(zoom * 100)}%`; }
+
+  /** Zoom to `z`, keeping the point (cx, cy) of the view (its middle if not given) where it is. */
+  function setZoom(z, cx, cy) {
+    const c = els.diagram, svg = c.querySelector("svg");
+    if (!svg) return;
+    if (cx === undefined) { cx = c.clientWidth / 2; cy = c.clientHeight / 2; }
+    const px = (c.scrollLeft + cx) / zoom, py = (c.scrollTop + cy) / zoom;
+    zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z));
+    svg.setAttribute("width", Math.round(base.w * zoom));
+    svg.setAttribute("height", Math.round(base.h * zoom));
+    c.scrollLeft = px * zoom - cx;
+    c.scrollTop = py * zoom - cy;
+    showZoom();
+    updateMap();
+  }
+
+  /** The diagram's width in the view (never bigger than 100%): scroll down for the rest; the map shows all of it. */
+  function fitZoom() {
+    const c = els.diagram;
+    setZoom(Math.min(1, (c.clientWidth - 4) / base.w));
+    c.scrollLeft = 0;
+  }
+
+  /** The map: shown when the diagram does not fit its view; the part in view is outlined. */
+  function updateMap() {
+    const c = els.diagram, map = els.minimap, svg = c.querySelector("svg");
+    const over = !!svg && (c.scrollWidth > c.clientWidth + 1 || c.scrollHeight > c.clientHeight + 1);
+    map.hidden = !(over && els.mapOn.checked);
+    if (map.hidden) return;
+    const vb = svg.viewBox.baseVal;
+    if (!map.firstChild) {
+      const k = Math.min(180 / vb.width, 150 / vb.height);
+      const m = svg.cloneNode(true);
+      for (const e of [m, ...m.querySelectorAll("*")]) for (const a of ["data-testid", "role", "tabindex", "data-rows"]) e.removeAttribute(a);
+      Object.entries({ width: Math.round(vb.width * k), height: Math.round(vb.height * k), "aria-hidden": "true" }).forEach(([a, v]) => m.setAttribute(a, v));
+      m.append(s("rect", { class: "rr-minimap-view", "data-testid": "rr-minimap-view" }));
+      map.replaceChildren(m);
+    }
+    const f = vb.width / (base.w * zoom); // diagram units per pixel of the view
+    const r = map.querySelector(".rr-minimap-view");
+    r.setAttribute("x", c.scrollLeft * f); r.setAttribute("y", c.scrollTop * f);
+    r.setAttribute("width", Math.min(vb.width, c.clientWidth * f)); r.setAttribute("height", Math.min(vb.height, c.clientHeight * f));
+  }
+
+  function initView() {
+    const c = els.diagram;
+    els.zoomIn.addEventListener("click", () => setZoom(zoom * 1.25));
+    els.zoomOut.addEventListener("click", () => setZoom(zoom / 1.25));
+    els.zoomFit.addEventListener("click", fitZoom);
+    els.zoomReset.addEventListener("click", () => setZoom(1));
+    els.mapOn.addEventListener("change", () => updateMap());
+    // a menu sits on the page: when the diagram moves under it, it follows (or closes)
+    c.addEventListener("scroll", () => { followMenu(); updateMap(); }, { passive: true });
+    // Ctrl+wheel (and a trackpad pinch) zooms around the pointer
+    c.addEventListener("wheel", (e) => {
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      const b = c.getBoundingClientRect();
+      setZoom(zoom * Math.exp(-e.deltaY * 0.0015), e.clientX - b.left, e.clientY - b.top);
+    }, { passive: false });
+    // drag with the mouse to pan; a press that does not move is still a click
+    c.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || e.pointerType !== "mouse") return;
+      const x0 = e.clientX, y0 = e.clientY, sl = c.scrollLeft, st = c.scrollTop;
+      let panning = false;
+      const move = (ev) => {
+        const dx = ev.clientX - x0, dy = ev.clientY - y0;
+        if (!panning && Math.hypot(dx, dy) < 5) return;
+        if (!panning) { panning = true; c.setPointerCapture(e.pointerId); c.classList.add("rr-panning"); closeMenu(); }
+        c.scrollLeft = sl - dx; c.scrollTop = st - dy;
+      };
+      const up = () => {
+        c.removeEventListener("pointermove", move); c.removeEventListener("pointerup", up); c.removeEventListener("pointercancel", up);
+        if (!panning) return;
+        c.classList.remove("rr-panning");
+        const stop = (ev) => { ev.stopPropagation(); ev.preventDefault(); }; // the click that ends a drag selects nothing
+        window.addEventListener("click", stop, { capture: true, once: true });
+        setTimeout(() => window.removeEventListener("click", stop, true), 0);
+      };
+      c.addEventListener("pointermove", move); c.addEventListener("pointerup", up); c.addEventListener("pointercancel", up);
+    });
+    // the map: press or drag on it to move the view there
+    const map = els.minimap;
+    const goTo = (e) => {
+      const b = map.querySelector("svg").getBoundingClientRect();
+      c.scrollLeft = ((e.clientX - b.left) / b.width) * base.w * zoom - c.clientWidth / 2;
+      c.scrollTop = ((e.clientY - b.top) / b.height) * base.h * zoom - c.clientHeight / 2;
+    };
+    map.addEventListener("pointerdown", (e) => {
+      if (!map.querySelector("svg")) return;
+      e.preventDefault();
+      map.setPointerCapture(e.pointerId);
+      goTo(e);
+      const move = (ev) => goTo(ev);
+      const up = () => { map.removeEventListener("pointermove", move); map.removeEventListener("pointerup", up); };
+      map.addEventListener("pointermove", move); map.addEventListener("pointerup", up);
+    });
+  }
+
+  /** A dotted line from each "same text again" piece back to the group it repeats, with a caption: up from the
+      piece into the room above its row, along, and into the group (from above when it is in the same row, from
+      below when it is in a row before). */
+  function drawLinks(L, lay) {
+    for (const r of L.refs) {
+      const g = L.groups.get(r.n.to);
+      if (!g) continue;
+      const row = lay.find((w) => Math.abs(w.y - r.y) < w.up + w.down) || lay[0];
+      const lane = row.y - row.up + 8;
+      const rx = r.x + r.w / 2, gx = g.x + g.w / 2;
+      const into = g.top >= row.y - row.up ? g.top : g.bottom; // the same row: into its top; a row before: its bottom
+      const label = `same text as ${RR.groupName(RR.refTarget(pattern, r.n))}`;
+      L.links.append(s("g", { class: "rr-link", "data-testid": "rr-link", "data-from": r.n.id, "data-to": r.n.to },
+        s("path", { class: "rr-link-line", d: `M${rx} ${r.y - BOX_H / 2}V${lane}H${gx}V${into}` }),
+        s("circle", { class: "rr-link-end", cx: gx, cy: into, r: 3 }),
+        s("text", { class: "rr-link-label", x: (rx + gx) / 2, y: lane - 4 }, label)));
+    }
+  }
+
+  function renderOutput() {
+    renderRegex();
+    els.sentence.textContent = RR.sentence(pattern);
+    renderVerbose();
+    els.whole.checked = pattern.whole;
+    if (document.activeElement !== els.name) els.name.value = pattern.name || "";
+    els.nameError.hidden = RR.validName(pattern.name);
+    els.undo.disabled = !undo.length;
+    els.redo.disabled = !redo.length;
+    renderExamples();
+    renderTry();
+  }
+
+  /** The verbose form, its comments in the comment colour. */
+  function renderVerbose() {
+    const text = pattern.items.length ? RR.toVerbose(pattern) : "";
+    els.verbose.replaceChildren(...text.split("\n").map((l) => {
+      const k = l.search(/(^|\s)# /); // the regex never has an unescaped "# " (it is written \#)
+      return k < 0 ? `${l}\n` : h("span", {}, l.slice(0, k), h("span", { class: "rr-vcomment" }, l.slice(k)), "\n");
+    }));
+  }
+
+  /** The regex with syntax colours, each top-level piece's part underlined in its section colour. */
+  function renderRegex() {
+    const tok = (re) => RR.tokens(re).map((t) => h("span", { class: `rr-tok rr-tok-${t.kind}` }, t.text));
+    const body = pattern.items.map((n, i) => {
+      const re = RR.nodeRegex(n);
+      return re ? h("span", { class: `rr-sec rr-sec-${i % RR.SECTION_COLOURS}`, title: RR.describeNode(n), "data-section": i,
+        onmouseenter: () => highlightSection(i), onmouseleave: () => highlightSection(null) }, tok(re)) : null;
+    });
+    const name = RR.validName(pattern.name) && pattern.name;
+    els.regex.replaceChildren(...[
+      pattern.whole ? h("span", { class: "rr-tok rr-tok-anchor" }, "^") : null,
+      name ? h("span", { class: "rr-tok rr-tok-group" }, `(?<${name}>`) : null,
+      ...body,
+      name ? h("span", { class: "rr-tok rr-tok-group" }, ")") : null,
+      pattern.whole ? h("span", { class: "rr-tok rr-tok-anchor" }, "$") : null].filter(Boolean)); // (null would show as "null")
+    // the text is the regex itself, even when the name is not valid yet
+    if (els.regex.textContent !== RR.toRegex(Object.assign({}, pattern, { name: name || "" }))) els.regex.textContent = RR.toRegex(pattern);
+  }
+
+  /** Hovering a section (in the regex or a match) lights it up everywhere. */
+  function highlightSection(i) {
+    document.querySelectorAll(".rr-sec-on").forEach((e) => e.classList.remove("rr-sec-on"));
+    if (i === null) return;
+    const id = pattern.items[i] && pattern.items[i].id;
+    document.querySelectorAll(`[data-section="${i}"]`).forEach((e) => e.classList.add("rr-sec-on"));
+    if (id) document.querySelectorAll(`#rr-diagram [data-id="${id}"]`).forEach((e) => e.classList.add("rr-sec-on"));
+  }
+
+  /** A value split into its coloured sections. */
+  function coloured(value, sections) {
+    const r = RR.sectionsOf(pattern, value, sections);
+    return { matched: r.matched, nodes: r.parts.map((part) => (part.section < 0
+      ? h("span", { class: "rr-outside" }, part.text)
+      : h("span", { class: `rr-sec rr-sec-${part.section % RR.SECTION_COLOURS}`, "data-section": part.section,
+        title: RR.describeNode(pattern.items[part.section]),
+        onmouseenter: () => highlightSection(part.section), onmouseleave: () => highlightSection(null) }, part.text))) };
+  }
+
+  function compiled() {
+    try { return new RegExp(RR.toRegex(Object.assign({}, pattern, { name: RR.validName(pattern.name) ? pattern.name : "" })), "u"); }
+    catch (_) { return null; }
+  }
+
+  /** The table's columns and the regex that fills them: every group outside a check, in the order they are defined
+      (the pattern's own capture name first); a group that captures nothing too, unless that is switched off. If that
+      regex cannot be built, the captures of the real regex only. */
+  function tableColumns() {
+    const p = Object.assign({}, pattern, { name: RR.validName(pattern.name) ? pattern.name : "" });
+    const all = RR.spyRegex(p);
+    if (all) return { re: all.re, cols: all.cols.filter((c) => c.captured || els.plainCols.checked) };
+    const re = compiled();
+    if (!re) return { re: null, cols: [] };
+    const nums = RR.numbers(p), cols = [];
+    if (p.name) cols.push({ n: 1, name: p.name, captured: true, whole: true, id: "pattern" });
+    for (const g of RR.captures(p)) cols.push({ n: nums.get(g.id), name: g.name || "", captured: true, id: g.id });
+    return { re, cols };
+  }
+
+  /** What a group captured: its text, "(empty)", or "–" when it took no part in the match. */
+  function captureCell(m, col) {
+    let v = !m ? undefined : col.key !== undefined ? (m.groups || {})[col.key] : m[col.n];
+    if (v === "" && col.optional) v = undefined; // an optional group that matched nothing was left out
+    return h("td", { class: `rr-cap${col.captured ? "" : " rr-cap-plain-cell"}`, "data-testid": "rr-capture", "data-group": col.name || (col.n ? `\\${col.n}` : "group") },
+      v === undefined ? h("span", { class: "rr-cap-none", title: "this group took no part in the match" }, "–")
+        : v === "" ? h("span", { class: "rr-cap-none" }, "(empty)") : h("code", {}, v));
+  }
+
+  /** A column heading: the number a captured group is referred to by (\1 …) and its name; a group that captures
+      nothing has no number. */
+  function columnHead(c) {
+    if (c.whole) return h("th", { title: "the capture name: all of the match", "data-testid": "rr-capture-head" }, c.name);
+    if (!c.captured) return h("th", { class: "rr-cap-plain", "data-testid": "rr-capture-head", title: "This group captures nothing, so it has no number " +
+      "and cannot be referred to. Pick it for a Same text again to make it capture.",
+      onmouseenter: () => lightGroup(c.id, true), onmouseleave: () => lightGroup(c.id, false) }, "group");
+    return h("th", { "data-testid": "rr-capture-head", title: `Group ${c.n}: \\${c.n} refers to it${c.name ? `, as does \\k<${c.name}>` : ""}`,
+      onmouseenter: () => lightGroup(c.id, true), onmouseleave: () => lightGroup(c.id, false) },
+    h("span", { class: "rr-cap-num" }, `\\${c.n}`), c.name ? ` ${c.name}` : "");
+  }
+
+  /** A table: headers (`head`, then one per capture group) over the given rows. */
+  function captureTable(testid, cols, head, rows) {
+    return h("div", { class: "rr-cap-wrap" }, h("table", { class: "rr-cap-table", "data-testid": testid },
+      h("thead", {}, h("tr", {}, ...head.map((t) => h("th", {}, t)), ...cols.map(columnHead))),
+      h("tbody", {}, ...rows)));
+  }
+
+  /** Hovering a capture column lights its group up in the diagram. */
+  function lightGroup(id, on) {
+    document.querySelectorAll(`#rr-diagram [data-id="${id}"]`).forEach((e) => e.classList.toggle("rr-sec-on", on));
+  }
+
+  function renderExamples() {
+    const re = compiled();
+    const list = pattern.items.length ? RR.examples(pattern, 8) : [];
+    const sections = RR.sectionRegex(pattern);
+    const value = (v) => h("code", {}, v === "" ? "(empty)" : coloured(v, sections).nodes);
+    const { re: all, cols } = re ? tableColumns() : { cols: [] };
+    els.plainColsRow.hidden = !(RR.spyRegex(pattern) || { cols: [] }).cols.some((c) => !c.captured);
+    if (!cols.length) {
+      els.examples.replaceChildren(h("ul", { class: "rr-examples" }, ...list.map((v) => h("li", { class: re && re.test(v) ? "" : "rr-bad", "data-testid": "rr-example" }, value(v)))));
+      return;
+    }
+    // with capture groups: a table, the value and what each group captured from it
+    els.examples.replaceChildren(captureTable("rr-examples-table", cols, ["Value"], list.map((v) => {
+      const m = all.exec(v);
+      return h("tr", { class: m ? "" : "rr-bad" }, h("td", { class: "rr-cap-value", "data-testid": "rr-example", "data-value": v }, value(v)),
+        ...cols.map((c) => captureCell(m, c)));
+    })));
+  }
+
+  function renderTry() {
+    const re = compiled();
+    const lines = els.tryInput.value.split("\n").filter((l) => l.length);
+    const sections = RR.sectionRegex(pattern);
+    const tick = (m) => h("span", { class: "rr-tick" }, m ? "✓" : "✗");
+    const shown = (l, m) => h("code", {}, m ? (sections ? coloured(l, sections).nodes : l) : l);
+    const { re: all, cols } = re ? tableColumns() : { cols: [] };
+    if (!cols.length) {
+      els.tryOut.replaceChildren(h("ul", { class: "rr-try" }, ...lines.map((l) => {
+        const m = re ? re.exec(l) : null;
+        return h("li", { class: m ? "rr-yes" : "rr-no", "data-testid": "rr-try-result" }, tick(m), shown(l, m));
+      })));
+      return;
+    }
+    els.tryOut.replaceChildren(captureTable("rr-try-table", cols, ["", "Value"], lines.map((l) => {
+      const m = all.exec(l);
+      return h("tr", { class: m ? "rr-yes" : "rr-no", "data-testid": "rr-try-result" }, h("td", {}, tick(m)),
+        h("td", { class: "rr-cap-value", "data-value": l }, shown(l, m)), ...cols.map((c) => captureCell(m, c)));
+    })));
+  }
+
+  // --- editing -----------------------------------------------------------------------------------
+  /** Select a piece. With `extend` (Shift+click), select the run of pieces from the selected one to this one instead,
+      if they are in the same sequence. */
+  function select(id, extend) {
+    closeMenu();
+    if (extend && selected && id && id !== selected) {
+      const a = RR.find(pattern.items, selected), b = RR.find(pattern.items, id);
+      if (a && b && a.list === b.list) {
+        const lo = Math.min(a.index, b.index), hi = Math.max(a.index, b.index);
+        range = a.list.slice(lo, hi + 1).map((n) => n.id);
+        render();
+        openEditor(false);
+        return;
+      }
+    }
+    range = [];
+    selected = id;
+    render();
+    openEditor(true);
+  }
+
+  /** {list, index, count, nodes} for the Shift+click run, or null. */
+  function rangeAt() {
+    if (range.length < 2) return null;
+    const first = RR.find(pattern.items, range[0]);
+    if (!first) return null;
+    const nodes = range.map((id) => RR.find(pattern.items, id));
+    if (nodes.some((x) => !x || x.list !== first.list)) return null;
+    const index = Math.min(...nodes.map((x) => x.index));
+    return { list: first.list, index, count: nodes.length, nodes: first.list.slice(index, index + nodes.length) };
+  }
+
+  /** Wrap the selected run (or the one selected piece) in a group. */
+  function groupSelection() {
+    const r = rangeAt();
+    const at = r ? null : RR.find(pattern.items, selected);
+    if (!r && !at) return;
+    const list = r ? r.list : at.list, index = r ? r.index : at.index, count = r ? r.count : 1;
+    const group = RR.make("group", { items: list.slice(index, index + count) });
+    change(() => list.splice(index, count, group));
+    select(group.id);
+  }
+
+  function ungroup() {
+    const at = RR.find(pattern.items, selected);
+    if (!at || at.node.type !== "group") return;
+    change(() => at.list.splice(at.index, 1, ...at.node.items));
+    select(null);
+  }
+
+  function removeRange() {
+    const r = rangeAt();
+    if (!r) return;
+    change(() => r.list.splice(r.index, r.count));
+    select(null);
+  }
+
+  /** `merge`: part of the change just made (one undo step). */
+  /** `to`: for "same text again", the group it repeats (one that captures nothing is made to capture). */
+  function insert(list, index, type, merge, to) {
+    const node = type === "ref" ? RR.make("ref", { to: to ? to.id : null }) : RR.make(type);
+    const apply = () => { if (to) capture(to); list.splice(index, 0, node); };
+    if (merge) { apply(); save(); render(); } else change(apply);
+    // a new choice: start typing its first option
+    select(type === "choice" ? node.options[0][0].id : node.id);
+  }
+
+  /** Add an option to a choice: ask what it starts with (or nothing, so the choice can be left out). Closing the menu
+      adds nothing. */
+  function addOption(choice, anchor) {
+    openInsertMenu(null, 0, anchor, {
+      title: "New option",
+      nothing: () => { change(() => choice.options.push([])); select(choice.id); },
+      pick: (type, to) => {
+        const list = [];
+        change(() => choice.options.push(list));
+        insert(list, 0, type, true, to);
+      },
+    });
+  }
+
+  function removeSelected() {
+    if (rangeAt()) { removeRange(); return; }
+    const at = selected && RR.find(pattern.items, selected);
+    if (!at) return;
+    change(() => at.list.splice(at.index, 1));
+    select(null);
+  }
+
+  /** Replace a text piece with the pieces it is cut into; the first (or `pick`-th) is selected. */
+  function splitText(n, at, pick) {
+    const where = RR.find(pattern.items, n.id);
+    const parts = where && RR.splitText(n, at);
+    if (!parts) return;
+    change(() => where.list.splice(where.index, 1, ...parts));
+    const first = parts.length === 1 ? parts[0].items : parts;
+    select(first[Math.min(pick || 0, first.length - 1)].id);
+  }
+
+  /** Split at the cursor in the Text box; a selection is cut out as a piece of its own, which is then selected. */
+  function splitAtCursor(n) {
+    const box = els.editor.querySelector("#rr-text");
+    const a = box ? box.selectionStart : 0, b = box ? box.selectionEnd : 0;
+    splitText(n, [a, b], a !== b && a > 0 ? 1 : 0);
+  }
+
+  /** The Text piece's Split and Make characters buttons follow what is typed. */
+  function updateTextActions(n) {
+    const q = (t) => els.editor.querySelector(`[data-testid=${t}]`);
+    if (!q("rr-to-chars")) return;
+    q("rr-split-cursor").disabled = n.text.length < 2;
+    q("rr-split-parts").disabled = !RR.textBreaks(n.text).length;
+    q("rr-to-chars").disabled = !n.text;
+    q("rr-to-chars-hint").textContent = n.text
+      ? `Make characters: ${RR.describeNode(RR.textToChars(n))}, instead of exactly “${n.text}”.`
+      : "Type some text to split it or turn it into characters.";
+  }
+
+  function textToChars(n) {
+    const where = RR.find(pattern.items, n.id);
+    if (!where) return;
+    const c = RR.textToChars(n);
+    change(() => where.list.splice(where.index, 1, c));
+    select(c.id);
+  }
+
+  function move(dir) {
+    const at = RR.find(pattern.items, selected);
+    const to = at.index + dir;
+    if (to < 0 || to >= at.list.length) return;
+    change(() => { at.list.splice(at.index, 1); at.list.splice(to, 0, at.node); });
+    openEditor();
+  }
+
+  // --- the insert menu -------------------------------------------------------------------------
+  // single pieces first, then the ones that hold other pieces (below a line)
+  const KINDS = [
+    ["text", "Text", "exact letters, e.g. loc or -"],
+    ["chars", "Characters", "letters or digits from a set, e.g. 4 lowercase letters"],
+    ["any", "Any character", "anything at all, e.g. 1–3 of any character"],
+    null,
+    ["choice", "One of…", "choose between options, e.g. abc or def"],
+    ["group", "Group", "pieces that repeat or can be left out together, e.g. -01 -02"],
+    null,
+    ["check", "Check…", "must (or must not) come next or just before; matches no characters, e.g. not just after a letter"],
+    ["edge", "Start / end", "the start or end of the text, or a word boundary"],
+    ["ref", "Same text again…", "exactly what a group matched, e.g. the same quote mark; you pick the group next", (p) => RR.groupsInOrder(p).length > 0],
+  ];
+
+  /** A small drawing of a kind of piece, in the diagram's own style, for the insert menu. */
+  function sample(type) {
+    const tall = type === "group" || type === "check";
+    const W = 92, H = type === "choice" ? 50 : tall ? 40 : type === "ref" ? 36 : 30, y = type === "choice" ? 17 : tall ? 25 : 15;
+    const track = (x1, x2, yy) => s("path", { class: "rr-track", d: `M${x1} ${yy}H${x2}` });
+    const box = (cls, x, yy, w, label, round, mono) => s("g", { class: `rr-node ${cls}` },
+      s("rect", { x, y: yy - 10, width: w, height: 20, rx: round ? 10 : 4 }),
+      s("text", { x: x + w / 2, y: yy + 4, class: mono ? "rr-mono" : "", style: "font-size:11px" }, label));
+    const kids = [];
+    if (type === "text") kids.push(track(0, W, y), box("rr-text", 24, y, 44, "loc", true, true));
+    if (type === "chars") kids.push(track(0, W, y), box("rr-chars", 20, y, 52, "a–z 0–9"));
+    if (type === "any") kids.push(track(0, W, y), box("rr-any", 22, y, 48, "any"));
+    if (type === "group") {
+      kids.push(s("g", { class: "rr-choice rr-group" }, s("rect", { x: 6, y: 3, width: W - 12, height: H - 6, rx: 6, class: "rr-choice-frame" })),
+        track(0, W, y), box("rr-text", 14, y, 26, "-", true, true), box("rr-chars", 48, y, 30, "0–9"));
+    }
+    if (type === "choice") {
+      const y2 = y + 22;
+      kids.push(s("g", { class: "rr-choice" }, s("rect", { x: 8, y: 3, width: W - 16, height: H - 6, rx: 6, class: "rr-choice-frame" })),
+        track(0, 20, y), track(W - 20, W, y),
+        s("path", { class: "rr-track", d: `M14 ${y}Q20 ${y} 20 ${y + 6}V${y2 - 6}Q20 ${y2} 26 ${y2}H${W - 26}Q${W - 20} ${y2} ${W - 20} ${y2 - 6}V${y + 6}Q${W - 20} ${y} ${W - 14} ${y}` }),
+        track(20, W - 20, y), box("rr-text", 30, y, 32, "abc", true, true), box("rr-text", 30, y2, 32, "def", true, true));
+    }
+    if (type === "check") {
+      kids.push(s("g", { class: "rr-choice rr-group rr-look" }, s("rect", { x: 6, y: 3, width: W - 12, height: H - 6, rx: 6, class: "rr-choice-frame" }),
+        s("text", { x: 11, y: 12, class: "rr-choice-tab", style: "font-size:8px" }, "followed by")),
+      track(0, W, y), box("rr-text", 30, y, 32, ".", true, true));
+    }
+    if (type === "edge") kids.push(track(0, W, y), box("rr-edge", 12, y, 68, "start of text", true));
+    if (type === "ref") {
+      kids.push(s("g", { class: "rr-choice rr-group rr-linked" }, s("rect", { x: 2, y: 9, width: 30, height: H - 12, rx: 5, class: "rr-choice-frame" })),
+        track(0, W, y + 3), box("rr-chars", 8, y + 3, 18, "\"'"), box("rr-ref", 44, y + 3, 42, "same"),
+        s("path", { class: "rr-link-line", d: `M65 ${y - 7}V3H17V9` }));
+    }
+    if (type === "nothing") kids.push(track(0, W, y), s("text", { x: W / 2, y: y - 5, class: "rr-repeat", style: "font-size:10px" }, "(left out)"));
+    return s("svg", { class: "rr-sample", width: W, height: H, viewBox: `0 0 ${W} ${H}`, "aria-hidden": "true" }, ...kids);
+  }
+
+  /** `option`: the menu is for a new option of a choice ({title, pick(type), nothing()}) instead of a place in a list. */
+  function openInsertMenu(list, index, anchor, option) {
+    closeMenu();
+    const pick = (type) => {
+      closeMenu();
+      // same text again: ask which group first
+      if (type === "ref") { openRefMenu(anchor, (g) => (option ? option.pick("ref", g) : insert(list, index, "ref", false, g))); return; }
+      if (option) option.pick(type); else insert(list, index, type);
+    };
+    const item = (testid, label, hint, type, onclick) => h("button", { type: "button", role: "menuitem", "data-testid": testid, onclick },
+      h("span", { class: "rr-menu-words" }, h("strong", {}, label), h("span", {}, hint)), sample(type));
+    const menu = h("div", { class: "rr-menu", role: "menu", "data-testid": "rr-insert-menu" },
+      h("div", { class: "rr-menu-title" }, option ? option.title : "Add here"),
+      KINDS.filter((k) => !k || !k[3] || k[3](pattern)).map((k) => (k ? item(`rr-insert-${k[0]}`, k[1], k[2], k[0], () => pick(k[0]))
+        : h("hr", { class: "rr-menu-line", role: "separator" }))),
+      option ? item("rr-insert-nothing", "Nothing", "a blank option: the whole One of can be left out", "nothing",
+        () => { closeMenu(); option.nothing(); }) : null);
+    document.body.append(menu);
+    position(menu, anchor.getBoundingClientRect());
+    menu.querySelector("button").focus();
+    els.menu = menu;
+    els.menuAnchor = anchor;
+  }
+  /** A group as listed for "same text again": its number then its name, or that it captures nothing yet. */
+  function groupLabel(x) {
+    return x.captured ? `group ${x.n}${x.group.name ? ` “${x.group.name}”` : ""}` : "group (captures nothing yet)";
+  }
+
+  /** Which group should "same text again" repeat? Every group, in the order they are defined. */
+  function openRefMenu(anchor, onPick) {
+    closeMenu();
+    const menu = h("div", { class: "rr-menu rr-ref-menu", role: "menu", "data-testid": "rr-ref-menu" },
+      h("div", { class: "rr-menu-title" }, "Same text as which group?"),
+      RR.groupsInOrder(pattern).map((x) => h("button", { type: "button", role: "menuitem", "data-testid": "rr-ref-choice", "data-id": x.group.id,
+        onmouseenter: () => lightGroup(x.group.id, true), onmouseleave: () => lightGroup(x.group.id, false),
+        onclick: () => { lightGroup(x.group.id, false); closeMenu(); onPick(x.group); } },
+      h("span", { class: "rr-menu-words" }, h("strong", {}, groupLabel(x)),
+        h("span", {}, `${RR.describe(x.group.items) || "empty"}${x.captured ? "" : ": picking it makes it capture"}`)))));
+    document.body.append(menu);
+    position(menu, anchor.getBoundingClientRect());
+    const first = menu.querySelector("button");
+    if (first) first.focus();
+    els.menu = menu;
+    els.menuAnchor = anchor;
+  }
+
+  /** A group that a "same text again" points at must capture: a plain one becomes a numbered capture. */
+  function capture(g) { if (g && !g.name && !g.capture && !g.look) g.capture = true; }
+
+  function closeMenu() { if (els.menu) { els.menu.remove(); els.menu = null; els.menuAnchor = null; } }
+
+  /** When what is under a menu scrolls, the menu follows its + (or button); once that is out of sight it closes. */
+  function followMenu() {
+    if (!els.menu) return;
+    const a = els.menuAnchor;
+    if (!a || !a.isConnected) { closeMenu(); return; }
+    const r = a.getBoundingClientRect();
+    const views = [a.closest(".rr-canvas"), a.closest(".rr-col")].filter(Boolean).map((e) => e.getBoundingClientRect());
+    views.push({ top: 0, left: 0, bottom: window.innerHeight, right: window.innerWidth });
+    if (views.some((v) => r.bottom < v.top || r.top > v.bottom || r.right < v.left || r.left > v.right)) closeMenu();
+    else position(els.menu, r);
+  }
+
+  // --- the piece editor --------------------------------------------------------------------------
+  const REPEATS = [
+    ["once", "once"], ["optional", "optional (can be left out)"], ["exactly", "exactly …"], ["between", "between … and …"],
+    ["atleast", "at least …"], ["any", "any number, or none"]];
+
+  function repeatKind(n) {
+    if (n.min === 1 && n.max === 1) return "once";
+    if (n.min === 0 && n.max === 1) return "optional";
+    if (n.min === 0 && n.max === null) return "any";
+    if (n.max === null) return "atleast";
+    return n.min === n.max ? "exactly" : "between";
+  }
+
+  function num(value, onInput, testid) {
+    return h("input", { type: "number", min: 0, max: 999, value: String(value), class: "rr-num", "data-testid": testid,
+      oninput: (e) => { const v = Math.max(0, Math.min(999, parseInt(e.target.value, 10) || 0)); onInput(v); } });
+  }
+
+  function repeatEditor(n) {
+    const kind = repeatKind(n);
+    const sel = h("select", { "data-testid": "rr-repeat-kind", onchange: (e) => {
+      const k = e.target.value;
+      change(() => {
+        if (k === "once") Object.assign(n, { min: 1, max: 1 });
+        if (k === "optional") Object.assign(n, { min: 0, max: 1 });
+        if (k === "any") Object.assign(n, { min: 0, max: null });
+        if (k === "exactly") { const v = n.max !== null && n.max > 1 ? n.max : 4; Object.assign(n, { min: v, max: v }); }
+        if (k === "between") Object.assign(n, { min: Math.max(1, n.min), max: Math.max(n.min + 2, 3) });
+        if (k === "atleast") Object.assign(n, { min: Math.max(1, n.min), max: null });
+      });
+      openEditor();
+    } }, REPEATS.map(([v, l]) => h("option", { value: v, selected: v === kind }, l)));
+    const fields = [];
+    if (kind === "exactly") fields.push(num(n.min, (v) => change(() => Object.assign(n, { min: Math.max(1, v), max: Math.max(1, v) }), `n-${n.id}`), "rr-count"), " times");
+    if (kind === "between") fields.push(num(n.min, (v) => change(() => { n.min = v; if (n.max < v) n.max = v; }, `min-${n.id}`), "rr-min"), " and ",
+      num(n.max, (v) => change(() => { n.max = Math.max(v, n.min, 1); }, `max-${n.id}`), "rr-max"), " times");
+    if (kind === "atleast") fields.push(num(n.min, (v) => change(() => { n.min = v; }, `al-${n.id}`), "rr-min"), " times");
+    const lazy = n.min !== n.max ? h("label", { class: "rr-check", title: "Lazy (*? +? {1,5}?): the regex takes as few as it can. Which values match stays the same; in a longer text it can change which part is picked, and so what a group saves." },
+      h("input", { type: "checkbox", checked: !!n.lazy, "data-testid": "rr-lazy", onchange: (e) => change(() => { if (e.target.checked) n.lazy = true; else delete n.lazy; }) }),
+      "as few as possible") : null;
+    return h("div", { class: "rr-field rr-field-repeat" }, h("label", {}, "How many times"), h("div", { class: "rr-row rr-nowrap" }, sel, ...fields), lazy);
+  }
+
+  /** Fill the selected-piece pane. `focus`: put the cursor in its first text box (when a piece has just been picked). */
+  function openEditor(focus) {
+    const r = rangeAt();
+    if (r) {
+      els.editor.dataset.for = `range:${range.join(",")}`;
+      els.editor.replaceChildren(
+        h("div", { class: "rr-editor-head" }, h("strong", { class: "rr-kind rr-kind-group" }, `${r.count} pieces`),
+          h("span", { class: "rr-desc" }, RR.describe(r.nodes)),
+          h("button", { type: "button", class: "rr-close", title: "Deselect (Esc)", onclick: () => select(null) }, "×")),
+        h("div", { class: "rr-editor-body" },
+          h("p", { class: "rr-hint" }, "Group them to make them optional or repeat them together. Shift+click another piece to change the run."),
+          h("div", { class: "rr-field" }, h("label", {}, "As regex"), h("code", { class: "rr-frag" }, RR.toRegexBody(r.nodes) || "(nothing)"))),
+        h("div", { class: "rr-row rr-actions" },
+          h("button", { type: "button", class: "rr-small", "data-testid": "rr-group-them", onclick: groupSelection }, "Group them"),
+          h("span", { class: "rr-spacer" }),
+          h("button", { type: "button", class: "rr-small rr-danger", "data-testid": "rr-delete", onclick: removeRange }, "Delete them")));
+      return;
+    }
+    const at = selected && RR.find(pattern.items, selected);
+    if (!at) {
+      els.editor.replaceChildren(h("p", { class: "rr-hint", "data-testid": "rr-editor-empty" },
+        "Nothing selected. Click a piece in the diagram to change it, or a grey + to add one."));
+      return;
+    }
+    const n = at.node;
+    const body = [];
+    if (n.type === "text") {
+      body.push(h("div", { class: "rr-field" }, h("label", { for: "rr-text" }, "Text"),
+        h("input", { id: "rr-text", type: "text", value: n.text, spellcheck: false, autocomplete: "off", "data-testid": "rr-text",
+          placeholder: "e.g. loc", oninput: (e) => { change(() => { n.text = e.target.value; }, `text-${n.id}`); updateTextActions(n); },
+          // Delete in an empty box removes the piece (it was probably added by mistake)
+          onkeydown: (e) => { if (e.key === "Delete" && !e.target.value) { e.preventDefault(); removeSelected(); } } }),
+        h("small", {}, "Matched exactly, letter for letter (case matters).")));
+      body.push(h("div", { class: "rr-field" }, h("label", {}, "Change"),
+        h("div", { class: "rr-row" },
+          h("button", { type: "button", class: "rr-small", "data-testid": "rr-split-cursor",
+            title: "Cut the text where the cursor is in the box above; selected letters become a piece of their own", onclick: () => splitAtCursor(n) }, "Split at cursor"),
+          h("button", { type: "button", class: "rr-small", "data-testid": "rr-split-parts",
+            title: "Cut between letters, digits and other characters: loc-01 becomes loc, - and 01", onclick: () => splitText(n, RR.textBreaks(n.text)) }, "Split into parts"),
+          h("button", { type: "button", class: "rr-small", "data-testid": "rr-to-chars",
+            title: "Any characters of the kinds in the text instead of exactly these, as many as it has", onclick: () => textToChars(n) }, "Make characters")),
+        h("small", { "data-testid": "rr-to-chars-hint" }, "")));
+    } else if (n.type === "chars") {
+      const box = (key, label) => h("label", { class: "rr-check" }, h("input", { type: "checkbox", checked: n[key], "data-testid": `rr-${key}`,
+        onchange: (e) => change(() => { n[key] = e.target.checked; }) }), label);
+      body.push(h("div", { class: "rr-field" }, h("label", {}, "Allowed characters"),
+        box("lower", "lowercase letters a–z"), box("upper", "UPPERCASE letters A–Z"), box("digits", "digits 0–9"),
+        h("label", { class: "rr-check" }, "also these: ", h("input", { type: "text", value: n.extra, class: "rr-extra", spellcheck: false,
+          "data-testid": "rr-extra", placeholder: "e.g. -_.", oninput: (e) => change(() => { n.extra = e.target.value; }, `extra-${n.id}`) })),
+        h("label", { class: "rr-check" }, h("input", { type: "checkbox", checked: !!n.not, "data-testid": "rr-not",
+          onchange: (e) => change(() => { n.not = e.target.checked; }) }), "anything except these"),
+        h("small", {}, n.not ? "Each position is any character that is not one of these." : "Each position is one of these characters.")));
+    } else if (n.type === "raw") {
+      body.push(h("div", { class: "rr-field" }, h("label", { for: "rr-raw" }, "Regex, kept as written"),
+        h("input", { id: "rr-raw", type: "text", value: n.re, spellcheck: false, autocomplete: "off", class: "rr-mono-input", "data-testid": "rr-raw",
+          oninput: (e) => change(() => { n.re = e.target.value; }, `raw-${n.id}`) }),
+        h("small", {}, `${RR.rawMeaning(n.re)}. This page has no piece for it, so it is used as it is.`)));
+    } else if (n.type === "edge") {
+      body.push(h("div", { class: "rr-field" }, h("label", {}, "Place"),
+        h("select", { "data-testid": "rr-edge", onchange: (e) => { change(() => { n.at = e.target.value; }); openEditor(); } },
+          Object.entries(RR.EDGES).map(([k, v]) => h("option", { value: k, selected: n.at === k }, `${v[1]} (${v[0]})`))),
+        h("small", {}, "Matches no characters: only where it is in the text.")));
+    } else if (n.type === "ref") {
+      const groups = RR.groupsInOrder(pattern);
+      body.push(h("div", { class: "rr-field" }, h("label", {}, "Same text as"),
+        groups.length
+          ? h("select", { "data-testid": "rr-ref-to", onchange: (e) => {
+            const g = groups.find((x) => x.group.id === e.target.value);
+            change(() => { capture(g && g.group); n.to = e.target.value; });
+            openEditor(false); // the numbers may have moved up
+          } },
+            RR.refTarget(pattern, n) ? null : h("option", { value: "", selected: true }, "(a group that has been removed)"),
+            groups.map((x) => h("option", { value: x.group.id, selected: n.to === x.group.id },
+              `${groupLabel(x)}: ${RR.describe(x.group.items) || "empty"}`)))
+          : h("span", { class: "rr-hint" }, "There is no group yet: put pieces in a group first."),
+        h("small", {}, "Matches exactly the characters that group matched, e.g. the same quote mark at both ends.")));
+    } else if (n.type === "any") {
+      body.push(h("p", { class: "rr-hint" }, "Any single character: letters, digits, symbols or spaces."));
+    } else if (n.type === "group") {
+      const looks = [["", "a group"], ...Object.entries(RR.LOOKS).map(([k, v]) => [k, `a check: ${v[1]} …`])];
+      body.push(h("div", { class: "rr-field" }, h("label", {}, "This is"),
+        h("select", { "data-testid": "rr-look", onchange: (e) => { change(() => { n.look = e.target.value || undefined; if (n.look) { n.min = 1; n.max = 1; delete n.name; } }); openEditor(); } },
+          looks.map(([v, l]) => h("option", { value: v, selected: (n.look || "") === v }, l)))));
+      if (!n.look) body.push(h("div", { class: "rr-field" }, h("label", { for: "rr-group-name" }, "Save as (capture name)"),
+        h("input", { id: "rr-group-name", type: "text", value: n.name || "", spellcheck: false, autocomplete: "off", placeholder: "e.g. tenant_name",
+          "data-testid": "rr-group-name", oninput: (e) => {
+            const v = e.target.value.trim();
+            e.target.classList.toggle("rr-invalid", !RR.validName(v));
+            if (RR.validName(v)) change(() => { if (v) n.name = v; else delete n.name; }, `gname-${n.id}`);
+          } }),
+        h("small", {}, "Optional. Letters, digits and _; in AzureAnon this is the category the match is added to.")));
+      body.push(h("p", { class: "rr-hint" }, n.items.length
+        ? `${n.items.length} piece${n.items.length === 1 ? "" : "s"} matched one after another, as one unit: make the group optional or repeat it below. Use its + points in the diagram to add more.`
+        : "An empty group: use its + in the diagram to add pieces to it."));
+    } else {
+      body.push(h("div", { class: "rr-field" }, h("label", {}, "Options"),
+        h("ol", { class: "rr-options" }, n.options.map((o, i) => h("li", {},
+          h("span", {}, RR.describe(o) || "nothing (so it can be left out)"),
+          h("button", { type: "button", class: "rr-small", title: "Remove this option", "data-testid": "rr-remove-option",
+            onclick: () => removeOption(n, o, () => openEditor(false)) }, "✕")))),
+        h("div", { class: "rr-row" },
+          h("button", { type: "button", class: "rr-small", onclick: (e) => addOption(n, e.currentTarget) }, "+ Add option"),
+          h("button", { type: "button", class: "rr-small", title: "An empty option means the whole choice can be left out",
+            onclick: () => { change(() => n.options.push([])); openEditor(false); } }, "+ Add “nothing”")),
+        h("small", {}, "Edit an option in the diagram: click its pieces, or its + to add more.")));
+    }
+    if (!RR.fixed(n)) body.push(repeatEditor(n));
+    body.push(h("div", { class: "rr-field" }, h("label", { for: "rr-note" }, "Comment"),
+      h("textarea", { id: "rr-note", rows: 2, spellcheck: true, class: "rr-note-input", "data-testid": "rr-note-input",
+        placeholder: "optional: shown over the piece",
+        oninput: (e) => change(() => { const v = e.target.value.trim(); if (v) n.note = e.target.value; else delete n.note; }, `note-${n.id}`) },
+      n.note || "")));
+    const frag = RR.nodeRegex(n);
+    body.push(h("div", { class: "rr-field" }, h("label", {}, "As regex"), h("code", { class: "rr-frag", "data-testid": "rr-fragment" }, frag || "(matches nothing yet)")));
+    const titles = { text: "Text", chars: "Characters", any: "Any character", choice: "One of", group: n.look ? "Check" : n.name ? "Named group" : n.capture ? `Group ${nums.get(n.id) || ""} (captured)` : "Group",
+      raw: "Regex", edge: "Start / end", ref: "Same text again" };
+    els.editor.replaceChildren(
+      h("div", { class: "rr-editor-head" }, h("strong", { class: `rr-kind rr-kind-${n.type}` }, titles[n.type]),
+        h("span", { class: "rr-desc" }, RR.describeNode(n)),
+        h("button", { type: "button", class: "rr-close", title: "Deselect (Esc)", onclick: () => select(null) }, "×")),
+      h("div", { class: "rr-editor-body" }, ...body),
+      h("div", { class: "rr-row rr-actions" },
+        h("button", { type: "button", class: "rr-small", title: "Move left", disabled: at.index === 0, onclick: () => move(-1) }, "← Move"),
+        h("button", { type: "button", class: "rr-small", title: "Move right", disabled: at.index === at.list.length - 1, onclick: () => move(1) }, "Move →"),
+        n.type === "group"
+          ? h("button", { type: "button", class: "rr-small", "data-testid": "rr-ungroup", title: "Put its pieces back in line", onclick: ungroup }, "Ungroup")
+          : h("button", { type: "button", class: "rr-small", "data-testid": "rr-group-them", title: "Put this piece in a group (Shift+click another piece to group several)", onclick: groupSelection }, "Put in a group"),
+        h("span", { class: "rr-spacer" }),
+        h("button", { type: "button", class: "rr-small rr-danger", "data-testid": "rr-delete", onclick: removeSelected }, "Delete")));
+    // only a Text piece takes the cursor: for others, keys like Delete should act on the piece
+    if (n.type === "text") updateTextActions(n);
+    const first = n.type === "text" ? els.editor.querySelector("#rr-text") : null;
+    if (focus && first) first.focus();
+  }
+
+  /** After any change: the pane follows the selection (a deleted piece leaves nothing selected), and its live
+      description and regex follow the piece. */
+  function refreshEditor() {
+    if (!els.editor) return;
+    if (range.length) {
+      if (rangeAt()) { if (els.editor.dataset.for !== `range:${range.join(",")}`) openEditor(false); return; }
+      range = []; // pieces of the run have gone
+    }
+    const at = selected && RR.find(pattern.items, selected);
+    if (!at) {
+      if (selected || !els.editor.querySelector("[data-testid=rr-editor-empty]")) { selected = null; openEditor(false); }
+      return;
+    }
+    if (els.editor.dataset.for !== selected) { els.editor.dataset.for = selected; openEditor(false); }
+    const desc = els.editor.querySelector(".rr-desc");
+    if (desc) desc.textContent = RR.describeNode(at.node);
+    const frag = els.editor.querySelector(".rr-frag");
+    if (frag) frag.textContent = RR.nodeRegex(at.node) || "(matches nothing yet)";
+  }
+
+  /** Put a floating element under a rectangle (or above it if there is no room), inside the window. */
+  function position(el, r, belowOnly) {
+    el.style.left = "0px"; el.style.top = "0px";
+    const b = el.getBoundingClientRect();
+    let left = Math.min(Math.max(8, r.left), window.innerWidth - b.width - 8);
+    let top = r.bottom + 8;
+    if (!belowOnly && top + b.height > window.innerHeight - 8 && r.top - b.height - 8 > 8) top = r.top - b.height - 8;
+    el.style.left = `${left + window.scrollX}px`;
+    el.style.top = `${top + window.scrollY}px`;
+  }
+
+  /** Draw a pasted regex. */
+  function explain() {
+    const { pattern: built, notes, error, source } = RR.parse(els.input.value);
+    els.inputError.textContent = error || "";
+    els.inputError.hidden = !error;
+    els.inputSame.textContent = "";
+    if (!built) { els.notes.replaceChildren(...notes.map((n) => h("li", {}, n))); return; }
+    change(() => { pattern = built; });
+    select(null);
+    els.diagram.scrollTo(0, 0); // a new diagram: start at its beginning
+    els.notes.replaceChildren(...notes.map((n) => h("li", {}, n)));
+    const back = RR.toRegex(built);
+    els.inputSame.textContent = back === source ? "The diagram gives back the same regex." : `The diagram writes it as ${back}`;
+  }
+
+  function learn() {
+    const values = els.input.value.split(/\r?\n/);
+    const { pattern: built, notes, delimiters } = RR.infer(values);
+    els.inputError.hidden = true;
+    els.inputSame.textContent = "";
+    if (!built.items.length) { els.notes.replaceChildren(h("li", {}, notes[0])); return; }
+    change(() => { built.name = pattern.name; pattern = built; });
+    select(null);
+    const keys = new Set(delimiters.map((d) => d.text));
+    els.notes.replaceChildren(...notes.map((n) => h("li", keys.has(n) ? { class: "rr-note-key", "data-testid": "rr-delimiter" } : {}, n)));
+    // show them against the new pattern
+    els.tryInput.value = values.map((v) => v.trim()).filter((v) => v).join("\n");
+    showTab("try");
+    renderTry();
+  }
+
+  // --- the divider between the columns ---------------------------------------------------------------
+  const SPLIT_STORE = "rr-left-w-v1", LEFT_DEFAULT = 360, LEFT_MIN = 280;
+  const leftMax = () => Math.max(LEFT_MIN, Math.round(document.querySelector(".rr-layout").clientWidth * 0.6));
+
+  function setLeft(w, keep) {
+    const v = Math.round(Math.min(leftMax(), Math.max(LEFT_MIN, w)));
+    document.querySelector(".rr-layout").style.setProperty("--left-w", `${v}px`);
+    const sp = document.getElementById("rr-splitter");
+    sp.setAttribute("aria-valuenow", String(v));
+    sp.setAttribute("aria-valuemin", String(LEFT_MIN));
+    sp.setAttribute("aria-valuemax", String(leftMax()));
+    if (keep) { try { localStorage.setItem(SPLIT_STORE, String(v)); } catch (_) { /* private mode */ } }
+    render(); // the diagram's room has changed
+  }
+
+  function initSplitter() {
+    const sp = document.getElementById("rr-splitter");
+    const layout = document.querySelector(".rr-layout");
+    let saved = NaN;
+    try { saved = parseInt(localStorage.getItem(SPLIT_STORE), 10); } catch (_) { /* ignore */ }
+    if (saved) layout.style.setProperty("--left-w", `${Math.max(LEFT_MIN, saved)}px`);
+    sp.setAttribute("aria-valuenow", String(saved || LEFT_DEFAULT));
+    let frame = 0;
+    sp.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      sp.setPointerCapture(e.pointerId);
+      sp.classList.add("rr-dragging-split");
+      document.body.classList.add("rr-resizing");
+      // the column's width when the drag started, plus how far the pointer has moved
+      const w0 = document.querySelector(".rr-col-left").getBoundingClientRect().width, x0 = e.clientX;
+      const move = (ev) => {
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(() => setLeft(w0 + ev.clientX - x0, false));
+      };
+      const up = (ev) => {
+        sp.removeEventListener("pointermove", move);
+        sp.removeEventListener("pointerup", up);
+        cancelAnimationFrame(frame);
+        sp.classList.remove("rr-dragging-split");
+        document.body.classList.remove("rr-resizing");
+        setLeft(w0 + ev.clientX - x0, true);
+      };
+      sp.addEventListener("pointermove", move);
+      sp.addEventListener("pointerup", up);
+    });
+    sp.addEventListener("dblclick", () => {
+      try { localStorage.removeItem(SPLIT_STORE); } catch (_) { /* ignore */ }
+      layout.style.removeProperty("--left-w");
+      sp.setAttribute("aria-valuenow", String(LEFT_DEFAULT));
+      render();
+    });
+    sp.addEventListener("keydown", (e) => {
+      const step = e.shiftKey ? 64 : 16;
+      const now = document.querySelector(".rr-col-left").getBoundingClientRect().width;
+      if (e.key === "ArrowLeft") { e.preventDefault(); setLeft(now - step, true); }
+      if (e.key === "ArrowRight") { e.preventDefault(); setLeft(now + step, true); }
+    });
+  }
+
+  function showTab(name) {
+    for (const t of ["examples", "try"]) {
+      document.getElementById(`rr-tab-${t}`).setAttribute("aria-selected", String(t === name));
+      document.getElementById(`rr-panel-${t}`).hidden = t !== name;
+    }
+  }
+
+  // --- download: the page as one HTML file --------------------------------------------------------
+  /** The page with its style sheet and scripts written into it: one file that works offline. Only when served over
+      http(s): from a file it is already saved (and a file cannot fetch its neighbours). */
+  async function singleFile() {
+    const get = async (url) => {
+      const r = await fetch(url, { cache: "no-cache" });
+      if (!r.ok) throw new Error(`${url}: ${r.status}`);
+      return r.text();
+    };
+    let html = await get(location.href.split("#")[0]);
+    const parts = [];
+    html.replace(/<link rel="stylesheet" href="([^"]+)">|<script src="([^"]+)"><\/script>/g, (tag, css, js) => { parts.push({ tag, css, js }); return tag; });
+    for (const p of parts) {
+      const text = await get(new URL(p.css || p.js, location.href));
+      const inline = p.css ? `<style>\n${text.replace(/<\/style/gi, "<\\/style")}\n</style>` : `<script>\n${text.replace(/<\/script/gi, "<\\/script")}\n<\/script>`;
+      html = html.replace(p.tag, () => inline);
+    }
+    return html;
+  }
+
+  // --- export as SVG ------------------------------------------------------------------------------------------
+
+  const SVG_STYLE = ["fill", "fill-opacity", "stroke", "stroke-width", "stroke-dasharray", "stroke-opacity", "stroke-linecap",
+    "stroke-linejoin", "opacity", "font-family", "font-size", "font-weight", "font-style", "text-anchor", "dominant-baseline", "paint-order"];
+
+  /** The diagram laid out for `maxWidth` and cut into pages at most `pageH` tall (0: one page), between rows where it
+      can be. Standalone SVG text for each page: no buttons, the styles written on each element. */
+  function exportSvg(maxWidth, pageH) {
+    const { svg, width, height, lay } = drawDiagram(maxWidth, 1);
+    svg.querySelectorAll(".rr-plus, .rr-add-option, .rr-remove-option, .rr-ghost").forEach((e) => e.remove()); // the editing controls
+    // the page's styles, written on each element (a file has no style sheet): drawn in a hidden canvas to read them
+    const host = h("div", { class: "rr-canvas", style: "position:fixed;left:-99999px;top:0;visibility:hidden" });
+    host.append(svg); document.body.append(host);
+    for (const e of [svg, ...svg.querySelectorAll("*")]) {
+      const cs = getComputedStyle(e);
+      e.setAttribute("style", SVG_STYLE.map((k) => `${k}:${cs.getPropertyValue(k)}`).join(";"));
+      for (const a of ["data-testid", "tabindex", "role", "aria-label"]) e.removeAttribute(a);
+    }
+    const bg = getComputedStyle(els.diagram).backgroundColor;
+    host.remove();
+    svg.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    svg.insertBefore(s("rect", { x: 0, y: -1e5, width, height: 2e5, fill: bg && bg !== "rgba(0, 0, 0, 0)" ? bg : "#fff" }), svg.firstChild);
+    // too wide still (pieces that cannot wrap narrower): drawn smaller to fit; the page length is at that size
+    const k = Math.min(1, maxWidth / width), pageU = pageH / k;
+    // where pages end: before a row that would not fit, or within a row taller than a page
+    const cuts = [0];
+    if (pageH > 0) {
+      let top = 0;
+      lay.forEach((row, r) => {
+        const start = r ? lay[r - 1].bottom : 0, end = r === lay.length - 1 ? height : row.bottom;
+        // a new page for a row that would fit on one; a row taller than a page carries on from where this page is
+        if (end - top > pageU && start > top && end - start <= pageU) { top = start; cuts.push(top); }
+        while (end - top > pageU) { top += pageU; cuts.push(top); }
+      });
+    }
+    cuts.push(height);
+    const out = [];
+    for (let i = 0; i + 1 < cuts.length; i++) {
+      const y = cuts[i], ph = cuts[i + 1] - y;
+      if (ph < 1) continue;
+      Object.entries({ viewBox: `0 ${y} ${width} ${ph}`, width: Math.ceil(width * k), height: Math.ceil(ph * k) }).forEach(([k, v]) => svg.setAttribute(k, v));
+      out.push(`<?xml version="1.0" encoding="UTF-8"?>\n${new XMLSerializer().serializeToString(svg)}\n`);
+    }
+    return { pages: out, width: Math.ceil(width * k), height: Math.ceil(height * k), scale: k };
+  }
+
+  function initSvgExport() {
+    const dialog = document.getElementById("rr-svgDialog"), wIn = document.getElementById("rr-svgWidth"),
+      pIn = document.getElementById("rr-svgPage"), summary = document.getElementById("rr-svgSummary");
+    const values = () => [Math.max(400, +wIn.value || 1000), Math.max(0, +pIn.value || 0)];
+    const describe = () => {
+      const [w, ph] = values(), r = exportSvg(w, ph);
+      summary.textContent = `${r.width} × ${r.height} px` + (r.pages.length > 1 ? `, ${r.pages.length} pages` : ", one page") +
+        (r.scale < 1 ? `; drawn at ${Math.round(r.scale * 100)}%, as some pieces cannot wrap narrower` : "");
+      return r;
+    };
+    document.getElementById("rr-svgOpen").addEventListener("click", () => { describe(); dialog.showModal(); });
+    wIn.addEventListener("input", describe); pIn.addEventListener("input", describe);
+    dialog.addEventListener("click", (e) => { if (e.target === dialog) dialog.close(); });
+    document.getElementById("rr-svgGo").addEventListener("click", () => {
+      const { pages } = describe();
+      const name = (pattern.name || "railroad-regex").replace(/[^\w.-]+/g, "_");
+      pages.forEach((text, i) => setTimeout(() => {
+        const url = URL.createObjectURL(new Blob([text], { type: "image/svg+xml" }));
+        const a = h("a", { href: url, download: pages.length > 1 ? `${name}-page-${i + 1}.svg` : `${name}.svg` });
+        document.body.append(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }, i * 300)); // a moment apart: browsers may drop downloads started together
+    });
+  }
+
+  function initDownload() {
+    const button = document.getElementById("rr-download");
+    if (!/^https?:$/.test(location.protocol)) return;
+    button.hidden = false;
+    button.addEventListener("click", async () => {
+      const label = button.textContent;
+      button.disabled = true;
+      try {
+        const url = URL.createObjectURL(new Blob([await singleFile()], { type: "text/html;charset=utf-8" }));
+        const a = h("a", { href: url, download: `railroad-regex-v${RR.VERSION}.html` });
+        document.body.append(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        button.textContent = "✓ Saved";
+      } catch (e) {
+        button.textContent = "Download failed";
+        button.title = String(e.message || e);
+      }
+      setTimeout(() => { button.textContent = label; button.disabled = false; }, 2000);
+    });
+  }
+
+  // --- wiring ------------------------------------------------------------------------------------
+  function init() {
+    for (const id of ["diagram", "editor", "regex", "sentence", "whole", "name", "nameError", "examples", "tryInput", "tryOut", "undo", "redo",
+      "preset", "new", "copy", "more", "input", "learnGo", "explainGo", "notes", "inputError", "inputSame",
+      "zoomIn", "zoomOut", "zoomFit", "zoomReset", "zoomLevel", "mapOn", "minimap", "plainCols", "plainColsRow", "verbose", "copyVerbose"])
+      els[id] = document.getElementById(`rr-${id}`);
+    // Start from values or a regex: one box, a button for each (values, or a text file, can be dropped on it)
+    els.learnGo.addEventListener("click", learn);
+    els.explainGo.addEventListener("click", explain);
+    els.input.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); explain(); } });
+    els.input.addEventListener("dragover", (e) => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); });
+    els.input.addEventListener("drop", async (e) => {
+      const files = Array.from(e.dataTransfer.files || []);
+      if (!files.length) return; // dropped text: the box takes it itself
+      e.preventDefault();
+      const texts = await Promise.all(files.map((f) => f.text()));
+      els.input.value = (els.input.value ? els.input.value.replace(/\n?$/, "\n") : "") + texts.join("\n");
+      learn();
+    });
+    for (const t of ["examples", "try"]) document.getElementById(`rr-tab-${t}`).addEventListener("click", () => showTab(t));
+    initView();
+    // a menu sits on the page, not in a column: when its column scrolls it follows, or closes once out of sight
+    for (const col of document.querySelectorAll(".rr-col")) col.addEventListener("scroll", followMenu, { passive: true });
+    initSplitter();
+    els.new.addEventListener("click", () => { change(() => { pattern = RR.presets.Empty(); }); select(null); });
+    els.whole.addEventListener("change", () => change(() => { pattern.whole = els.whole.checked; }));
+    els.name.addEventListener("input", () => change(() => { pattern.name = els.name.value.trim(); }, "name"));
+    els.tryInput.addEventListener("input", renderTry);
+    els.more.addEventListener("click", renderExamples);
+    els.undo.addEventListener("click", () => restore(undo, redo));
+    els.redo.addEventListener("click", () => restore(redo, undo));
+    for (const b of [els.copyVerbose, document.getElementById("rr-copyVerbose2")]) b.addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText(RR.toVerbose(pattern)); b.textContent = "Copied"; }
+      catch (_) { b.textContent = "Select and Ctrl+C"; }
+      setTimeout(() => { b.textContent = "Copy"; }, 1500);
+    });
+    const vd = document.getElementById("rr-verboseDialog");
+    document.getElementById("rr-openVerbose").addEventListener("click", () => {
+      vd.querySelector("pre").replaceChildren(...Array.from(els.verbose.childNodes, (c) => c.cloneNode(true)));
+      vd.showModal();
+    });
+    vd.addEventListener("click", (e) => { if (e.target === vd) vd.close(); });
+    els.copy.addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText(RR.toRegex(pattern)); els.copy.textContent = "Copied"; }
+      catch (_) { els.copy.textContent = "Select and Ctrl+C"; }
+      setTimeout(() => { els.copy.textContent = "Copy"; }, 1500);
+    });
+    els.preset.append(...Object.keys(RR.presets).filter((k) => k !== "Empty").map((k) => h("option", { value: k }, k)));
+    els.preset.addEventListener("change", () => {
+      const make = RR.presets[els.preset.value];
+      els.preset.value = "";
+      if (make) { change(() => { pattern = make(); }); select(null); }
+    });
+    for (const e of document.querySelectorAll("[data-testid=rr-version], [data-testid=rr-about-version]")) e.textContent = `v${RR.VERSION}`;
+    document.querySelector("[data-testid=rr-logo]").src = document.querySelector("link[rel=icon]").href; // one picture for both
+    initDownload();
+    initSvgExport();
+    els.plainCols.addEventListener("change", () => { renderExamples(); renderTry(); });
+    // Help: the About & help dialog (Escape or a click outside it closes it)
+    const about = document.getElementById("rr-about");
+    document.getElementById("rr-help").addEventListener("click", () => {
+      about.showModal();
+      about.scrollTop = 0;
+      about.querySelector("[data-testid=rr-about-close]").focus({ preventScroll: true });
+    });
+    about.addEventListener("click", (e) => { if (e.target === about) about.close(); });
+    document.addEventListener("keydown", (e) => {
+      if (document.querySelector("dialog[open]")) return; // a dialog has the keys (Delete must not remove a piece behind it)
+      const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+      if (e.key === "Escape") { closeMenu(); select(null); }
+      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !typing) { e.preventDefault(); restore(e.shiftKey ? redo : undo, e.shiftKey ? undo : redo); }
+      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y" && !typing) { e.preventDefault(); restore(redo, undo); }
+      else if ((e.key === "Delete" || e.key === "Backspace") && selected && !typing) { e.preventDefault(); removeSelected(); }
+    });
+    document.addEventListener("mousedown", (e) => { if (els.menu && !els.menu.contains(e.target)) closeMenu(); });
+    window.addEventListener("resize", () => render());
+    render();
+    document.body.dataset.ready = "true";
+  }
+
+  RR.ui = {
+    exportSvg, get pattern() { return pattern; }, select, render };
+  document.addEventListener("DOMContentLoaded", init);
+})(window.RR);
+
+</script>
+</head>
+<body>
+  <header class="rr-header">
+    <img class="rr-logo" data-testid="rr-logo" alt="" width="44" height="44"> <!-- the favicon, larger (set from it) -->
+    <div class="rr-header-text">
+      <h1>Railroad regex builder <span class="rr-version" data-testid="rr-version"></span></h1>
+      <p>Build a naming pattern from left to right without writing regex. Click a grey <b>+</b> to add a piece, click a piece to change it.</p>
+    </div>
+    <button type="button" id="rr-download" class="rr-download" data-testid="rr-download" hidden
+      title="Save this page as one HTML file that works offline. Your diagram is not included.">⬇ Download page</button>
+    <button type="button" id="rr-help" class="rr-help-tab" data-testid="rr-help" title="About the Railroad regex builder and help"
+      aria-haspopup="dialog">Help</button>
+  </header>
+
+  <!-- About & help -->
+  <dialog id="rr-about" class="rr-about" data-testid="rr-about" aria-labelledby="rr-about-title">
+    <h2 id="rr-about-title">About the Railroad regex builder</h2>
+    <section data-testid="rr-about-about">
+      <p><strong>Railroad regex builder</strong> is a single page that runs completely offline, with no dependencies:
+        open <code>index.html</code> straight from disk. Nothing you type or paste leaves this machine.</p>
+      <dl class="rr-about-facts">
+        <dt>Version</dt><dd data-testid="rr-about-version"></dd>
+        <dt>Author</dt><dd data-testid="rr-about-author">Ian Smallshire</dd>
+        <dt>Source</dt><dd><a href="https://github.com/IanSmallshire/railroad-regex" target="_blank" rel="noopener noreferrer"
+          data-testid="rr-about-repo">github.com/IanSmallshire/railroad-regex</a> <small>(needs internet)</small></dd>
+        <dt>Licence</dt><dd>MIT licence.</dd>
+      </dl>
+    </section>
+    <section data-testid="rr-about-why">
+      <h3>Why</h3>
+      <p>I wanted a simple way to do one of two things: <strong>see the structure of a complex regex</strong>, drawn as a
+        railroad diagram instead of a wall of brackets and escapes, or <strong>give a list of example strings and build
+        the framework of a regex</strong> from the combinations they show, and then refine it piece by piece without
+        writing regex by hand.</p>
+      <p data-testid="rr-about-origin">The idea started with <strong>AzureAnon</strong>, which finds sensitive data in code
+        (resource names, accounts, IDs …) so it can be anonymised. I wanted to describe the strings I already knew about and
+        turn them into a regex that would also catch similar ones that had not been listed, and this page is how I build
+        and check those rules.</p>
+    </section>
+    <section data-testid="rr-about-how">
+      <h3>How to use it</h3>
+      <ol>
+        <li><strong>See a regex:</strong> paste it into <em>Start from values or a regex</em> and press <strong>Decode this
+          regex</strong> (Ctrl+Enter). Plain, <code>/…/flags</code>, Python's <code>(?P&lt;name&gt;…)</code> and multi-line
+          verbose regexes with <code># comments</code> are all read; the comments are shown over their pieces.</li>
+        <li><strong>Build from examples:</strong> type or drop real values, one per line, and press <strong>Build from these
+          values</strong>. The common text, the parts that differ and the delimiters between them become a first diagram.</li>
+        <li><strong>Refine it:</strong> click a grey <b>+</b> to add a piece, click a piece to change it in the
+          <em>Selected piece</em> pane (how many times, optional, a comment …), and Shift+click to group several.</li>
+        <li><strong>Check it:</strong> the regex, the pattern in words and random examples it matches update as you go;
+          <em>Try your own</em> tests real values. Colours tie each part of the diagram to its part of the regex and of each match.</li>
+      </ol>
+      <p><strong>Tips:</strong> drag the diagram's background to move around a big diagram, Ctrl+wheel to zoom, and use
+        the map in the corner to jump about. Undo / Redo with Ctrl+Z / Ctrl+Y. The diagram is kept in this browser's
+        local storage.</p>
+    </section>
+    <form method="dialog" class="rr-ask-buttons"><button type="submit" class="rr-about-close" data-testid="rr-about-close">Close</button></form>
+  </dialog>
+
+  <main class="rr-layout">
+   <div class="rr-col rr-col-left" data-testid="rr-col-left">
+    <!-- M: start something new -->
+    <section class="rr-pane rr-area-menu" aria-labelledby="rr-menu-title">
+      <h2 id="rr-menu-title">Start</h2>
+      <button type="button" id="rr-new" data-testid="rr-new" title="Start an empty diagram">＋ New</button>
+      <select id="rr-preset" aria-label="Start from an example" data-testid="rr-preset"><option value="">Examples…</option></select>
+      <div class="rr-row rr-undo-row">
+        <button type="button" id="rr-undo" title="Undo (Ctrl+Z)">↶ Undo</button>
+        <button type="button" id="rr-redo" title="Redo (Ctrl+Y)">↷ Redo</button>
+      </div>
+    </section>
+
+    <!-- 1: the selected piece -->
+    <section class="rr-pane rr-area-piece" aria-labelledby="rr-piece-title">
+      <h2 id="rr-piece-title">Selected piece</h2>
+      <div id="rr-editor" class="rr-editor" data-testid="rr-editor"></div>
+    </section>
+
+    <!-- 2: the regex and what it says -->
+    <section class="rr-pane rr-area-regex" aria-labelledby="rr-regex-title">
+      <h2 id="rr-regex-title">Regex</h2>
+      <div class="rr-regex-box"><code id="rr-regex" class="rr-regex" data-testid="rr-regex"></code>
+        <button type="button" id="rr-copy" class="rr-small">Copy</button></div>
+      <label class="rr-check"><input type="checkbox" id="rr-whole" data-testid="rr-whole"> must match the whole value (adds ^ … $)</label>
+      <label class="rr-check">capture name <input type="text" id="rr-name" class="rr-extra" placeholder="e.g. storage_account" spellcheck="false" data-testid="rr-name"></label>
+      <small id="rr-nameError" class="rr-error" hidden>A name is letters, digits and _ and does not start with a digit.</small>
+      <small class="rr-hint">In AzureAnon a capture name is the category the match is added to.</small>
+      <h3>In words</h3>
+      <p id="rr-sentence" data-testid="rr-sentence"></p>
+      <details class="rr-verbose-box" open>
+        <summary><h3>Verbose, with comments</h3></summary>
+        <small class="rr-hint">The same regex in sections, as in the diagram, each with a comment saying what it matches.
+          For Python's re.VERBOSE, or to keep as a comment beside the one-line regex.</small>
+        <div class="rr-regex-box"><pre id="rr-verbose" class="rr-verbose" data-testid="rr-verbose"></pre>
+          <span class="rr-buttons-col">
+            <button type="button" id="rr-copyVerbose" class="rr-small" data-testid="rr-copy-verbose">Copy</button>
+            <button type="button" id="rr-openVerbose" class="rr-small" data-testid="rr-open-verbose" title="Show it full width">Open</button></span></div>
+      </details>
+      <dialog id="rr-verboseDialog" class="rr-about rr-verbose-dialog" data-testid="rr-verbose-dialog" aria-label="Verbose regex with comments">
+        <h2>Verbose regex, with comments</h2>
+        <pre class="rr-verbose" data-testid="rr-verbose-full"></pre>
+        <form method="dialog" class="rr-ask-buttons">
+          <button type="button" class="rr-small" id="rr-copyVerbose2" data-testid="rr-copy-verbose-2">Copy</button>
+          <button type="submit" class="rr-about-close">Close</button></form>
+      </dialog>
+    </section>
+
+    <!-- 3: what it matches -->
+    <section class="rr-pane rr-area-tabs">
+      <div class="rr-tabs" role="tablist">
+        <button type="button" role="tab" id="rr-tab-examples" data-testid="rr-tab-examples" aria-controls="rr-panel-examples" aria-selected="true">Examples it matches</button>
+        <button type="button" role="tab" id="rr-tab-try" data-testid="rr-tab-try" aria-controls="rr-panel-try" aria-selected="false">Try your own</button>
+      </div>
+      <small class="rr-hint">Colours show which part of the diagram matched which characters.</small>
+      <label class="rr-check rr-small-check" id="rr-plainColsRow" hidden><input type="checkbox" id="rr-plainCols" data-testid="rr-plain-cols" checked>
+        columns for groups that capture nothing too</label>
+      <div role="tabpanel" id="rr-panel-examples" aria-labelledby="rr-tab-examples">
+        <div class="rr-row"><button type="button" id="rr-more" class="rr-small">↻ More examples</button></div>
+        <div id="rr-examples" class="rr-out"></div>
+      </div>
+      <div role="tabpanel" id="rr-panel-try" aria-labelledby="rr-tab-try" hidden>
+        <textarea id="rr-tryInput" rows="4" spellcheck="false" placeholder="one value per line" data-testid="rr-try"></textarea>
+        <div id="rr-tryOut" class="rr-out"></div>
+      </div>
+    </section>
+   </div>
+
+    <div class="rr-splitter" id="rr-splitter" role="separator" aria-orientation="vertical" aria-label="Resize the left column"
+      tabindex="0" title="Drag to resize (double-click to reset)" data-testid="rr-splitter"></div>
+
+   <div class="rr-col rr-col-right" data-testid="rr-col-right">
+    <!-- start from values or from a regex -->
+    <section class="rr-pane rr-area-input" aria-labelledby="rr-input-title">
+      <h2 id="rr-input-title">Start from values or a regex</h2>
+      <textarea id="rr-input" rows="3" spellcheck="false" class="rr-mono-input" data-testid="rr-input"
+        placeholder="Real values, one per line (or drop a text file):&#10;loc-abc-wxyz&#10;loc-def-abcd     … or a regex: ^loc-(?:abc|def)-[a-z]{4}$"></textarea>
+      <div class="rr-row">
+        <button type="button" id="rr-learnGo" data-testid="rr-learn-go" title="Compare the values and draw a first diagram">Build from these values</button>
+        <button type="button" id="rr-explainGo" data-testid="rr-explain-go" title="Read the regex and draw it (Ctrl+Enter)">Decode this regex</button>
+        <small>replaces the diagram (Undo brings it back)</small>
+      </div>
+      <p id="rr-inputError" class="rr-error" data-testid="rr-explain-error" hidden></p>
+      <p id="rr-inputSame" class="rr-hint" data-testid="rr-explain-same"></p>
+      <ul id="rr-notes" class="rr-notes" data-testid="rr-notes"></ul>
+    </section>
+
+    <!-- the diagram -->
+    <section class="rr-pane rr-area-diagram" aria-labelledby="rr-diagram-title">
+      <h2 id="rr-diagram-title">Diagram</h2>
+      <div class="rr-row rr-view-bar">
+        <button type="button" class="rr-small" id="rr-zoomOut" data-testid="rr-zoom-out" title="Zoom out (Ctrl+wheel)" aria-label="Zoom out">−</button>
+        <span class="rr-zoom-level" id="rr-zoomLevel" data-testid="rr-zoom-level">100%</span>
+        <button type="button" class="rr-small" id="rr-zoomIn" data-testid="rr-zoom-in" title="Zoom in (Ctrl+wheel)" aria-label="Zoom in">+</button>
+        <button type="button" class="rr-small" id="rr-zoomFit" data-testid="rr-zoom-fit" title="Make the diagram as wide as the pane">Fit width</button>
+        <button type="button" class="rr-small" id="rr-zoomReset" data-testid="rr-zoom-reset" title="Back to the normal size">100%</button>
+        <label class="rr-check"><input type="checkbox" id="rr-mapOn" data-testid="rr-map-on" checked> map</label>
+        <button type="button" class="rr-small" id="rr-svgOpen" data-testid="rr-svg-open" title="Save the diagram as SVG, at a width you choose, split over pages if you like">Export SVG…</button>
+        <small class="rr-hint">Drag the background to move around; Ctrl+wheel zooms.</small>
+      </div>
+      <dialog id="rr-svgDialog" class="rr-about rr-svg-dialog" data-testid="rr-svg-dialog" aria-label="Export the diagram as SVG">
+        <h2>Export the diagram as SVG</h2>
+        <p>The diagram is laid out again for the width you give: wider pieces wrap into rows, as on the page.
+          With a page length it is split between rows into pages of at most that height, one SVG file each
+          (a row taller than a page is cut). Without the + buttons; in the page's colours.</p>
+        <form method="dialog" class="rr-svg-form">
+          <label>Maximum width <input type="number" id="rr-svgWidth" data-testid="rr-svg-width" min="400" step="50" value="1000"> px</label>
+          <label>Page length <input type="number" id="rr-svgPage" data-testid="rr-svg-page" min="0" step="50" value="0"> px
+            <small class="rr-hint">0: one page</small></label>
+          <small class="rr-hint">For A4 portrait at 96 dpi: about 720 × 1050 within the margins.</small>
+          <p class="rr-svg-summary" id="rr-svgSummary" data-testid="rr-svg-summary"></p>
+          <div class="rr-ask-buttons">
+            <button type="button" class="rr-small" id="rr-svgGo" data-testid="rr-svg-go">Save</button>
+            <button type="submit" class="rr-about-close">Close</button></div>
+        </form>
+      </dialog>
+      <div class="rr-canvas" id="rr-diagram" aria-label="Pattern diagram" tabindex="0"></div>
+      <div class="rr-minimap" id="rr-minimap" data-testid="rr-minimap" hidden title="The whole diagram: click or drag to move the view"></div>
+    </section>
+
+   </div>
+  </main>
+</body>
+</html>

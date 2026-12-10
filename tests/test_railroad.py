@@ -1362,3 +1362,26 @@ def test_the_svg_export_wraps_to_the_width_and_splits_into_pages(rr):
     rr.get_by_test_id("rr-svg-width").fill("900")
     rr.get_by_test_id("rr-svg-page").fill("1200")
     expect(rr.get_by_test_id("rr-svg-summary")).to_contain_text(f"{len(pages['pages'])} pages")
+
+
+# --- dist: the built single file ------------------------------------------------------------------------------
+
+def test_dist_is_built_from_the_current_sources():
+    import subprocess, sys
+    root = Path(__file__).resolve().parent.parent
+    r = subprocess.run([sys.executable, str(root / "build.py"), "--check"], capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + " (run: python3 build.py)"
+
+
+def test_dist_works_on_its_own(page):
+    root = Path(__file__).resolve().parent.parent
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.route("**/*.css", lambda r: r.abort()); page.route("**/*.js", lambda r: r.abort())   # nothing fetched beside it
+    page.goto((root / "dist" / "railroad-regex.html").as_uri())
+    page.wait_for_selector("body[data-ready=true]")
+    page.get_by_test_id("rr-input").fill("^ab[0-9]+$")
+    page.get_by_test_id("rr-explain-go").click()
+    expect(page.get_by_test_id("rr-diagram")).to_be_visible()
+    assert not errors
+    assert page.locator('link[rel=stylesheet], script[src]').count() == 0

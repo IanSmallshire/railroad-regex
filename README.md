@@ -12,6 +12,9 @@ The page has no dependencies, needs no build step and works offline.
 
 ## Running it
 
+- **Download:** the latest release has the whole page as one file,
+  [railroad-regex.html](https://github.com/IanSmallshire/railroad-regex/releases/latest/download/railroad-regex.html).
+  Open it in a browser. The same file is in `dist/` in the repository.
 - **From disk:** open `index.html` in a browser.
 - **On the network:** run `./serve.sh [PORT] [BIND]`. The defaults are port 9081 on all interfaces. When the page is
   served over http(s), a **⬇ Download page** button saves `railroad-regex-vX.Y.Z.html`: one file with the styles and
@@ -170,6 +173,7 @@ The left column shows the pattern in several forms:
 | `style.css` | Styles |
 | `model.js` | The pattern model with no DOM: parsing, regex and verbose output, sentences, building from values, examples |
 | `diagram.js` | Diagram layout and drawing, editing, and the rest of the UI |
+| `build.py`, `dist/railroad-regex.html` | The build, and the page built as one file |
 | `tests/test_railroad.py` | pytest and Playwright tests, run in headless Chromium against the page opened from disk |
 
 ```sh
@@ -177,6 +181,12 @@ uv sync
 uv run playwright install chromium
 uv run pytest -q
 ```
+
+`python3 build.py` writes `dist/railroad-regex.html` from the sources (the stylesheet and scripts inlined). Run it
+after changing the page; a test fails when `dist/` is out of date.
+
+To release: set the version in `model.js` and `pyproject.toml`, run `python3 build.py`, commit, then
+`gh release create vX.Y.Z dist/railroad-regex.html`.
 
 GitHub Actions runs the tests on every push and pull request.
 
