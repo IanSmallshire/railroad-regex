@@ -970,7 +970,7 @@
     splitText(n, [a, b], a !== b && a > 0 ? 1 : 0);
   }
 
-  /** The Text piece's Split and Make characters buttons follow what is typed. */
+  /** The Text piece's Split and Convert to characters buttons follow what is typed. */
   function updateTextActions(n) {
     const q = (t) => els.editor.querySelector(`[data-testid=${t}]`);
     if (!q("rr-to-chars")) return;
@@ -978,7 +978,7 @@
     q("rr-split-parts").disabled = !RR.textBreaks(n.text).length;
     q("rr-to-chars").disabled = !n.text;
     q("rr-to-chars-hint").textContent = n.text
-      ? `Make characters: ${RR.describeNode(RR.textToChars(n))}, instead of exactly “${n.text}”.`
+      ? `Convert to characters: ${RR.toRegexBody([RR.textToChars(n)])}, ${RR.describeNode(RR.textToChars(n))}, instead of exactly “${n.text}”.`
       : "Type some text to split it or turn it into characters.";
   }
 
@@ -1291,7 +1291,7 @@
           h("button", { type: "button", class: "rr-small", "data-testid": "rr-split-parts",
             title: "Cut between letters, digits and other characters: loc-01 becomes loc, - and 01", onclick: () => splitText(n, RR.textBreaks(n.text)) }, "Split into parts"),
           h("button", { type: "button", class: "rr-small", "data-testid": "rr-to-chars",
-            title: "Any characters of the kinds in the text instead of exactly these, as many as it has", onclick: () => textToChars(n) }, "Make characters")),
+            title: "Any characters of the kinds in the text instead of exactly these, as many as it has", onclick: () => textToChars(n) }, "Convert to characters")),
         h("small", { "data-testid": "rr-to-chars-hint" }, "")));
     } else if (n.type === "chars") {
       const box = (key, label) => h("label", { class: "rr-check" }, h("input", { type: "checkbox", checked: n[key], "data-testid": `rr-${key}`,

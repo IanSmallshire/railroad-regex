@@ -122,7 +122,8 @@ match highlights it in the diagram.
 - **Text pieces** can be:
   - split at the cursor;
   - split into parts, so `loc-01` becomes `loc`, `-`, `01`;
-  - turned into **Characters** of the same kinds and length, so `Ab-12` becomes `[a-zA-Z0-9-]{5}`.
+  - converted to characters with **Convert to characters**, giving the same kinds and length, so `Ab-12`
+    becomes `[a-zA-Z0-9-]{5}`.
 - **One of:** the **edit ▾** button at the top right of its frame opens a menu: convert to characters, add an
   option or "nothing", put it in a group, select it, or delete it. **Convert to characters** is also in the Selected
   piece pane. The characters are the kinds in its options, and the length runs from its shortest option to its
