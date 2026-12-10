@@ -240,6 +240,128 @@
     return { re, cols };
   };
 
+  // --- the verbose form: one section per piece, each with a comment ---------------------------------
+  const ONE_LINE = 28; // a group or choice this short (with no comments inside) stays on one line
+
+  /** A regex fragment made safe for the verbose (x) form: outside [ … ], a space or # is escaped and other white
+      space is written as an escape, since in that form they would be layout. */
+  function xSafe(re) {
+    let out = "", inClass = false;
+    const ws = { "\t": "\\t", "\n": "\\n", "\r": "\\r", "\f": "\\f", "\v": "\\v" };
+    for (let i = 0; i < re.length; i++) {
+      const c = re[i];
+      if (c === "\\") { out += c + (re[i + 1] || ""); i++; continue; }
+      if (inClass) { out += ws[c] || c; if (c === "]") inClass = false; continue; }
+      if (c === "[") { out += c; inClass = true; if (re[i + 1] === "^") out += re[++i]; if (re[i + 1] === "]") out += re[++i]; continue; }
+      out += c === " " ? "\\ " : c === "#" ? "\\#" : ws[c] || c;
+    }
+    return out;
+  }
+
+  /** Lines [{ code, note, depth }] for a sequence, `depth` levels in. */
+  function verboseLines(items, depth) {
+    const out = [];
+    for (const n of items) out.push(...verboseNode(n, depth));
+    return out;
+  }
+
+  const hasNote = (n) => { let f = false; walk([n], (m) => { if (m.note) f = true; }); return f; };
+  const oneLine = (s) => String(s).replace(/\s*\n\s*/g, "; ");
+
+  /** How often a group or choice repeats, in words: "can be left out", "once or more", "2 to 5 times" … */
+  function repeatWords(n) {
+    const { min, max } = RR.effectiveRepeat(n);
+    const w = min === 0 && max === 1 ? "can be left out" : max === null ? (min === 0 ? "any number of times" : min === 1 ? "once or more" : `${min} or more times`)
+      : min === max ? `${min} times` : `${min} to ${max} times`;
+    return w + (n.lazy && min !== max ? ", as few as possible" : "");
+  }
+
+  function verboseNode(n, depth) {
+    const whole = RR.nodeRegex(n);
+    if (!whole) return [];
+    const note = n.note ? oneLine(n.note) : RR.describeNode(n);
+    const nested = n.type === "group" || n.type === "choice";
+    // short and nothing commented inside: one line
+    if (!nested || (whole.length <= ONE_LINE && !n.items?.some(hasNote) && !(n.options || []).some((o) => o.some(hasNote))))
+      return [{ code: xSafe(whole), note, depth }];
+    const { min, max } = RR.effectiveRepeat(n);
+    const q = RR.fixed(n) || !RR.quantifier(min, max) ? "" : RR.quantifier(min, max) + (n.lazy && min !== max ? "?" : "");
+    if (n.type === "group") {
+      const open = n.look ? RR.LOOKS[n.look][0] : n.name ? `(?<${n.name}>` : n.capture ? "(" : "(?:";
+      const what = n.look ? `check: ${RR.LOOKS[n.look][1]} … (matches no characters)` : n.name ? `saved as "${n.name}":` :
+        n.capture ? `group ${numbers.get(n.id) || "?"}:` : "a group:";
+      return [{ code: open, note: n.note ? oneLine(n.note) : what, depth }, ...verboseLines(n.items, depth + 1),
+        { code: `)${q}`, note: q ? `(the group above) ${repeatWords(n)}` : "", depth }];
+    }
+    // a choice: (?: then each option, the later ones after a |
+    const filled = n.options.filter((o) => RR.toRegexBody(o) !== "");
+    const lines = [{ code: "(?:", note: n.note ? oneLine(n.note) : filled.length > 1 ? "one of:" : "optionally:", depth }];
+    filled.forEach((o, k) => {
+      const ls = verboseLines(o, depth + 1);
+      if (k && ls.length) ls[0] = Object.assign({}, ls[0], { bar: true });
+      lines.push(...ls);
+    });
+    lines.push({ code: `)${q}`, note: q ? `(the choice above) ${repeatWords(n)}` : "", depth });
+    return lines;
+  }
+
+  /** The comments the verbose form writes by itself for a piece: read back, they are not kept as its comment. */
+  function autoNotes(n) {
+    const out = [RR.describeNode(n)];
+    if (n.type === "group") {
+      out.push("a group:", `group ${numbers.get(n.id) || "?"}:`, `(the group above) ${repeatWords(n)}`);
+      if (n.name) out.push(`saved as "${n.name}":`);
+      if (n.look) out.push(`check: ${RR.LOOKS[n.look][1]} … (matches no characters)`);
+    }
+    if (n.type === "choice") out.push("one of:", "optionally:", `(the choice above) ${repeatWords(n)}`);
+    return out;
+  }
+
+  function dropAutoNotes(pattern) {
+    number(pattern);
+    targets = pattern;
+    walk(pattern.items, (n) => { if (n.note && autoNotes(n).includes(n.note)) delete n.note; });
+    if (pattern.startNote === "the start of the value" || /^all of the match is saved as ".*":$/.test(pattern.startNote || "")) delete pattern.startNote;
+    if (pattern.endNote === "the end of the value") delete pattern.endNote;
+  }
+
+  /** The regex in the verbose form, for Python's re.VERBOSE (or (?x)), or to keep as a comment: a header in words,
+      then one line (or a block) per piece of the diagram, each with its comment or what it matches. */
+  RR.toVerbose = function (pattern) {
+    number(pattern);
+    targets = pattern;
+    const lines = [];
+    if (pattern.whole) lines.push({ code: "^", note: pattern.startNote ? oneLine(pattern.startNote) : "the start of the value", depth: 0 });
+    const d = pattern.name ? 1 : 0;
+    if (pattern.name) lines.push({ code: `(?<${pattern.name}>`, note: `all of the match is saved as "${pattern.name}":`, depth: 0 });
+    lines.push(...verboseLines(pattern.items, d));
+    if (pattern.name) lines.push({ code: ")", note: "", depth: 0 });
+    if (pattern.whole) lines.push({ code: "$", note: pattern.endNote ? oneLine(pattern.endNote) : "the end of the value", depth: 0 });
+    // the code at two spaces a level, "| " before a later option; comments lined up after the code
+    const codeOf = (l) => (l.bar ? "  ".repeat(l.depth - 1) + "| " : "  ".repeat(l.depth)) + l.code;
+    const codes = lines.map(codeOf);
+    const col = Math.min(40, Math.max(...codes.map((c) => c.length))) + 2;
+    const wrap = (text) => {
+      const out = [];
+      let cur = "#";
+      for (const w of text.split(/\s+/).filter(Boolean)) {
+        if (cur.length + 1 + w.length > 78 && cur !== "#") { out.push(cur); cur = "#"; }
+        cur += ` ${w}`;
+      }
+      return out.concat(cur);
+    };
+    const sentence = RR.sentence(pattern);
+    const head = [
+      ...(sentence.length <= 320 ? [...wrap(sentence), "#"] : []), // a long one would only repeat the comments below
+      ...wrap("Verbose form: spaces, line breaks and # comments are layout. Use it with Python's re.VERBOSE (or (?x) " +
+        "at the start; in Python write (?P<name>…) and (?P=name)), or keep it as a comment beside the one-line regex: " +
+        "JavaScript has no verbose flag."),
+    ];
+    if (!pattern.whole && pattern.startNote) head.unshift(...wrap(oneLine(pattern.startNote)), "#");
+    const body = lines.map((l, i) => (l.note ? codes[i].padEnd(col) + `# ${l.note}` : codes[i]).replace(/\s+$/, ""));
+    return [...head, "", ...body].join("\n") + "\n";
+  };
+
   RR.validName = (name) => !name || /^[A-Za-z_][A-Za-z0-9_]*$/.test(name);
 
   // --- plain English ---------------------------------------------------------------------------
@@ -921,7 +1043,10 @@
       const order = [];
       walk(items, (n) => { if (pos.has(n)) order.push(n); });
       const add = (n, text) => { n.note = n.note ? `${n.note}\n${text}` : text; };
+      if (verbose.comments.some((c) => c.header))
+        notes.push("The comment block at the top (before a blank line) is a header about the whole regex: it is not put on a piece.");
       for (const c of verbose.comments) {
+        if (c.header) continue;
         const at = moved(c.at), from = moved(c.lineStart);
         if (c.own) { const n = order.find((m) => pos.get(m).at >= at); if (n) add(n, c.text); continue; }
         const starts = order.find((m) => pos.get(m).at >= from && pos.get(m).at < at);
@@ -952,7 +1077,9 @@
       if (items[0].note) edgeNotes.startNote = edgeNotes.startNote ? `${edgeNotes.startNote}\n${items[0].note}` : items[0].note;
       items = items[0].items;
     }
-    return { pattern: Object.assign({ whole, name, items }, edgeNotes), notes, error: null, source: src };
+    const pattern = Object.assign({ whole, name, items }, edgeNotes);
+    if (verbose) dropAutoNotes(pattern);
+    return { pattern, notes, error: null, source: src };
   };
 
   /** A verbose (x) regex without its layout: white space and # comments outside [ … ] are left out; an escaped
@@ -963,26 +1090,32 @@
       Offsets are in the compact regex: `at` is where the comment was, `lineStart` where its line's regex starts
       (`own`: the comment is the whole line); `lines` holds where each line's regex starts. */
   RR.compactLayout = function (src) {
-    let out = "", inClass = false, lineStart = 0;
+    let out = "", inClass = false, lineStart = 0, filled = false;
     const comments = [], lines = [0];
     for (let i = 0; i < src.length; i++) {
       const c = src[i];
       if (c === "\\") {
         const next = src[i + 1];
+        filled = true;
         if (next === undefined) { out += c; break; }
         out += c + next;
         i++;
       } else if (inClass) { out += c; if (c === "]") inClass = false; }
-      else if (c === "[") { out += c; inClass = true; if (src[i + 1] === "^") out += src[++i]; if (src[i + 1] === "]") out += src[++i]; }
-      else if (c === "\n") { lineStart = out.length; lines.push(lineStart); }
+      else if (c === "[") { filled = true; out += c; inClass = true; if (src[i + 1] === "^") out += src[++i]; if (src[i + 1] === "]") out += src[++i]; }
+      else if (c === "\n") {
+        // a blank line after comments before any regex: those comments are a header, about the whole thing
+        if (!filled && !out.length && comments.length) comments.forEach((k) => { k.header = true; });
+        lineStart = out.length; lines.push(lineStart); filled = false;
+      }
       else if (/\s/.test(c)) continue;
       else if (c === "#") {
         const end = src.indexOf("\n", i);
         const text = src.slice(i + 1, end < 0 ? src.length : end).trim();
         if (text) comments.push({ text, at: out.length, lineStart, own: out.length === lineStart });
+        filled = true;
         i = (end < 0 ? src.length : end) - 1; // the line break itself starts the next line
       }
-      else out += c;
+      else { out += c; filled = true; }
     }
     return { src: out, comments, lines };
   };

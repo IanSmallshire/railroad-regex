@@ -297,3 +297,13 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
 .rr-cap-table td.rr-cap-plain-cell { color: var(--fg); }
 .rr-check[hidden] { display: none; }
 .rr-small-check { font-size: 0.8rem; color: var(--muted); }
+
+/* the verbose form under the regex */
+.rr-verbose-box summary { cursor: pointer; list-style-position: outside; margin-left: 1rem; }
+.rr-verbose-box summary h3 { display: inline; }
+.rr-verbose { flex: 1; min-width: 0; margin: 0.3rem 0 0; padding: 0.4rem 0.5rem; background: var(--bg); border-radius: 5px;
+  font: 0.75rem/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow: auto; max-height: 24rem; white-space: pre; }
+.rr-vcomment { color: var(--comment); font-style: italic; }
+.rr-buttons-col { display: flex; flex-direction: column; gap: 0.3rem; }
+.rr-verbose-dialog { width: min(76rem, calc(100vw - 2rem)); }
+.rr-verbose-dialog .rr-verbose { max-height: calc(100vh - 12rem); font-size: 0.8rem; margin-bottom: 0.8rem; }

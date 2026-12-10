@@ -1262,3 +1262,68 @@ def test_the_table_has_a_column_for_groups_that_capture_nothing(rr):
     for value, app, rest in rows:
         assert value == app + ("" if rest == "–" else rest)
         assert rest == "–" or re.fullmatch(r"-[0-9]{2}", rest)
+
+
+# --- the verbose form: sections with comments ------------------------------------------------------------
+
+@pytest.mark.parametrize("source", [FORMAT_SPEC, URL_RULE, r"""(?<![\w-])["']?(?:subnet[_-]?name)["']?\s*(?:=>|=|:)\s*(["'])(?<subnet>[^"'\n]+)\1""",
+                                    "^loc-(?:abc|def)-[a-z]{4}$", r"^a b#c\s(?:x y|z)+?$"])
+def test_the_verbose_form_reads_back_as_the_same_regex(rr, source):
+    back = call(rr, """(() => { const p = RR.parse(args[0]).pattern, v = RR.toVerbose(p), q = RR.parse(v).pattern;
+        return [RR.toRegex(p), RR.toRegex(q), RR.toVerbose(q) === v]; })()""", source)
+    assert back[0] == back[1] and back[2]
+
+
+def test_the_verbose_form_works_in_python(rr):
+    verbose = call(rr, "RR.toVerbose(RR.parse(args[0]).pattern)", FORMAT_SPEC)
+    py = re.compile(re.sub(r"\(\?<(?=[A-Za-z_])", "(?P<", verbose), re.X)
+    m = py.fullmatch("*>#08xyz")
+    assert m and m.groupdict() == {"fill": "*", "align": ">", "alt": "#", "width": "0", "version_spec": "8xyz"}
+
+
+def test_the_verbose_form_has_a_comment_for_each_section(rr):
+    subnet = r"""(?<![\w-])["']?(?:subnet[_-]?name)["']?\s*(?:=>|=|:)\s*(["'])(?<subnet>[^"'\n]+)\1"""
+    verbose = call(rr, "RR.toVerbose(RR.parse(args[0]).pattern)", subnet)
+    body = [l for l in verbose.splitlines() if l and not l.startswith("#")]
+    assert len(body) == 12                                               # one line per piece of the diagram
+    assert all(re.search(r"\s# \S", l) for l in body)
+    assert any(l.startswith(r"\1") and "the same text as group 1 matched" in l for l in body)
+
+
+def test_a_pieces_own_comment_is_used_and_auto_comments_are_not_read_back(rr):
+    verbose = call(rr, "RR.toVerbose(RR.parse(args[0]).pattern)", FORMAT_SPEC)
+    assert "# Alignment character" in verbose and "# Start of string" in verbose
+    assert notes_by_piece(rr, "^(?:ab|cd)[0-9]+$") == notes_by_piece(rr, call(rr, "RR.toVerbose(RR.parse(args[0]).pattern)", "^(?:ab|cd)[0-9]+$"))
+
+
+def test_the_verbose_form_is_shown_under_the_regex_and_can_be_opened_wide(rr):
+    decode(rr, FORMAT_SPEC)
+    box = rr.get_by_test_id("rr-verbose")
+    expect(box).to_contain_text("(?<align>[<>=\\^])")
+    expect(box.locator(".rr-vcomment").first).to_be_visible()
+    expect(box).to_contain_text("# Alignment character")
+    rr.get_by_test_id("rr-open-verbose").click()
+    dialog = rr.get_by_test_id("rr-verbose-dialog")
+    expect(dialog).to_be_visible()
+    assert rr.get_by_test_id("rr-verbose-full").text_content() == box.text_content()
+    rr.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    rr.get_by_test_id("rr-group-tab").filter(has_text="saved as alt").click()   # it follows the diagram
+    rr.get_by_test_id("rr-group-name").fill("hash")
+    expect(box).to_contain_text("(?<hash>\\#)?")
+
+
+def test_a_wrapped_group_leaves_from_its_last_row_not_back_at_the_top(rr):
+    rr.set_viewport_size({"width": 1400, "height": 900})
+    decode(rr, r"x(?<id>alpha\d-bravo\d-charlie\d-delta\d-echo\d-foxtrot\d-golf\d-hotel\d-india\d-juliet\d)after")
+    expect(rr.get_by_test_id("rr-inner-wrap").first).to_be_attached()
+    expect(rr.get_by_test_id("rr-inner-rise")).to_have_count(0)          # no climb back to the first row
+    group = rr.get_by_test_id("rr-group").locator("rect").first.bounding_box()
+    after = node(rr, "after").bounding_box()
+    assert after["y"] > group["y"] + group["height"] * 0.5               # what follows comes after its last row
+
+
+def test_a_wrapped_group_that_repeats_still_climbs_back(rr):
+    rr.set_viewport_size({"width": 1400, "height": 900})
+    decode(rr, r"x(?:alpha\d-bravo\d-charlie\d-delta\d-echo\d-foxtrot\d-golf\d-hotel\d-india\d-juliet\d)+after")
+    expect(rr.get_by_test_id("rr-inner-rise")).to_have_count(1)          # its loop needs both ends level

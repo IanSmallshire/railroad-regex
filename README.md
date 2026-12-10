@@ -48,8 +48,9 @@ and a long diagram scrolls without moving the left column. On a narrow screen it
   for the pane it **wraps into rows**: the track runs down from the end of a row, back to the left (with an arrow)
   and on into the next row. A narrower window gives more rows.
 - **Wrapping inside groups**: a group or option too wide for the pane wraps into rows inside its frame. The track runs
-  down from the end of a row and back to the left into the next one, and after the last row it climbs the right-hand
-  side, so the group is still left at the level it was entered. Only what does not fit is wrapped, from the outside
+  down from the end of a row and back to the left into the next one. After the last row it carries straight on to
+  what follows, from that row; only where its two ends must be level (an option of a "one of", or a group that is
+  optional or repeats, whose bypass or loop joins them) does it climb the right-hand side back to the first row. Only what does not fit is wrapped, from the outside
   in; a sequence with less than 400 units of room stays on one line (deep rows that narrow are harder to read than
   panning).
 - **Moving around a big diagram**: the diagram has its own view, filling the rest of the right column. Drag the
@@ -95,6 +96,11 @@ and a long diagram scrolls without moving the left column. On a narrow screen it
   A regex written in **verbose form** (over several lines, or with `(?x)` or an `x` flag) has its spaces, line breaks
   and `# comments` left out first (inside `[ … ]`, and escaped as `\ ` or `\#`, they are characters). Python's
   `(?P<name>…)` and `(?P=name)` are read as `(?<name>…)` and `\k<name>`.
+- **Verbose, with comments** (under the regex): the same regex in sections, as in the diagram, one line (or an
+  indented block for a group or "one of", with `|` before each later option) per piece, each with a comment: the
+  piece's own comment, or what it matches in words. A header says how to use it (Python's `re.VERBOSE`, or as a
+  comment beside the one-line regex: JavaScript has no verbose flag). **Copy** it, or **Open** it full width.
+  Decoding it gives back the same regex; the comments the page wrote itself are not read back as comments.
 - **Comments**: each `# comment` of a verbose regex is drawn in green italics over the piece it is about: the
   outermost piece its line starts (`(?P<fill>.)?  # fill character` goes on the `fill` group, `(?:  # …` on the
   group that opens there). A comment on a line of its own goes on the next piece; one on a line that only closes a

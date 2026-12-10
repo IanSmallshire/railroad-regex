@@ -91,12 +91,14 @@
   const MIN_ROOM = 400;  // a sequence with less room than this is not wrapped (rows that narrow are harder to read than panning)
 
   /** Pieces one after another. Wider than `room` (when given), they wrap into rows inside it: the track runs down from
-      the end of a row, back to the left and into the next row; after the last row it climbs the right-hand side back
-      to the first row's level, so it still leaves where a sequence on one line would. */
-  function layoutSeq(items, room) {
+      the end of a row, back to the left and into the next row. After the last row it climbs the right-hand side back
+      to the first row's level, so it leaves where a sequence on one line would; or, with `drop`, where nothing needs
+      it back at that level, it leaves from the last row (`exitDy` below where it came in), straight on to what follows.
+      A piece that itself leaves lower ends its row. */
+  function layoutSeq(items, room, drop) {
     const one = items.length === 1; // one piece: nothing to wrap here, but the piece itself may wrap inside
     const inner = room === undefined || room < MIN_ROOM ? undefined : one ? room : room - 6 * ARC;
-    const parts = items.map((n) => layoutNode(n, inner === undefined ? undefined : inner - 2 * GAP));
+    const parts = items.map((n) => layoutNode(n, inner === undefined ? undefined : inner - 2 * GAP, one ? drop : true));
     if (!parts.length) {
       const w = GAP * 1.4;
       return { w, up: 10, down: 10, render(L, x, y) { line(L, x, y, x + w); plus(L, x + w / 2, y, items, 0); } };
@@ -104,53 +106,61 @@
     const w = GAP + parts.reduce((t, p) => t + p.w + GAP, 0);
     if (inner === undefined || one || w <= room) return {
       w, up: Math.max(...parts.map((p) => p.up)), down: Math.max(...parts.map((p) => p.down)),
+      exitDy: one ? parts[0].exitDy || 0 : 0,
       render(L, x, y) {
         let cx = x;
         line(L, cx, y, cx + GAP); plus(L, cx + GAP / 2, y, items, 0); cx += GAP;
         parts.forEach((p, i) => {
           p.render(L, cx, y); cx += p.w;
-          line(L, cx, y, cx + GAP); plus(L, cx + GAP / 2, y, items, i + 1); cx += GAP;
+          const ey = y + (p.exitDy || 0);
+          line(L, cx, ey, cx + GAP); plus(L, cx + GAP / 2, ey, items, i + 1); cx += GAP;
         });
       },
     };
-    // wrapped: each row's width, room above and below, and how far below the first row its track runs
+    // wrapped: each row's width, room above and below, how far below the first row its track runs, and how much lower
+    // it leaves (when its last piece leaves lower)
     const lay = [];
     for (const [from, to] of rows(parts, inner)) {
       const ps = parts.slice(from, to), prev = lay[lay.length - 1];
-      const row = { from, to, w: GAP + ps.reduce((t, p) => t + p.w + GAP, 0), up: Math.max(10, ...ps.map((p) => p.up)), down: Math.max(10, ...ps.map((p) => p.down)) };
+      const row = { from, to, w: GAP + ps.reduce((t, p) => t + p.w + GAP, 0), up: Math.max(10, ...ps.map((p) => p.up)),
+        down: Math.max(10, ...ps.map((p) => p.down)), exit: ps[ps.length - 1].exitDy || 0 };
       row.dy = prev ? prev.dy + prev.down + WRAP_RET + row.up : 0;
       lay.push(row);
     }
     const last = lay[lay.length - 1];
     const maxW = Math.max(...lay.map((r) => r.w));
+    const W = maxW + (drop ? 4 : 6) * ARC;
     return {
-      w: maxW + 6 * ARC, up: lay[0].up, down: last.dy + last.down, wrapped: lay.length,
+      w: W, up: lay[0].up, down: last.dy + last.down, wrapped: lay.length, exitDy: drop ? last.dy + last.exit : 0,
       render(L, x, y) {
         const xs = x + 3 * ARC, xl = x + ARC, xr = xs + maxW + 2 * ARC; // rows start at xs; back left along xl; up along xr
         line(L, x, y, xs);
         lay.forEach((row, r) => {
           const ry = y + row.dy;
-          let cx = xs;
+          let cx = xs, ey = ry;
           line(L, cx, ry, cx + GAP);
           if (r === 0) plus(L, cx + GAP / 2, ry, items, 0);
           cx += GAP;
           for (let i = row.from; i < row.to; i++) {
             parts[i].render(L, cx, ry); cx += parts[i].w;
-            line(L, cx, ry, cx + GAP); plus(L, cx + GAP / 2, ry, items, i + 1); cx += GAP;
+            ey = ry + (parts[i].exitDy || 0);
+            line(L, cx, ey, cx + GAP); plus(L, cx + GAP / 2, ey, items, i + 1); cx += GAP;
           }
           const next = lay[r + 1];
           if (next) {
             const ny = y + next.dy, my = ry + row.down + WRAP_RET / 2;
             L.lines.append(s("path", { class: "rr-track rr-wrap", "data-testid": "rr-inner-wrap",
-              d: `M${cx} ${ry}Q${cx + ARC} ${ry} ${cx + ARC} ${ry + ARC}V${my - ARC}Q${cx + ARC} ${my} ${cx} ${my}` +
+              d: `M${cx} ${ey}Q${cx + ARC} ${ey} ${cx + ARC} ${ey + ARC}V${my - ARC}Q${cx + ARC} ${my} ${cx} ${my}` +
                  `H${xl + ARC}Q${xl} ${my} ${xl} ${my + ARC}V${ny - ARC}Q${xl} ${ny} ${xl + ARC} ${ny}H${xs}` }));
             const mx = (cx + xl) / 2;
             L.lines.append(s("path", { class: "rr-arrowhead", d: `M${mx + 4} ${my - 4}L${mx - 2} ${my}L${mx + 4} ${my + 4}` }));
+          } else if (drop) {
+            line(L, cx, ey, x + W); // straight on from the last row
           } else {
             // the last row: along to the right-hand side and up it, out at the first row's level
-            L.lines.append(s("path", { class: "rr-track rr-wrap",
-              d: `M${cx} ${ry}H${xr - ARC}Q${xr} ${ry} ${xr} ${ry - ARC}V${y + ARC}Q${xr} ${y} ${xr + ARC} ${y}H${x + maxW + 6 * ARC}` }));
-            const my = (y + ry) / 2;
+            L.lines.append(s("path", { class: "rr-track rr-wrap", "data-testid": "rr-inner-rise",
+              d: `M${cx} ${ey}H${xr - ARC}Q${xr} ${ey} ${xr} ${ey - ARC}V${y + ARC}Q${xr} ${y} ${xr + ARC} ${y}H${x + W}` }));
+            const my = (y + ey) / 2;
             L.lines.append(s("path", { class: "rr-arrowhead", d: `M${xr - 4} ${my + 3}L${xr} ${my - 3}L${xr + 4} ${my + 3}` }));
           }
         });
@@ -332,13 +342,13 @@
   }
 
   /** A group: its pieces on one track inside a frame, so the frame can be made optional or repeated as one. */
-  function layoutGroup(n, room) {
-    const seq = layoutSeq(n.items, room === undefined ? undefined : room - 2 * ARC);
+  function layoutGroup(n, room, drop) {
+    const seq = layoutSeq(n.items, room === undefined ? undefined : room - 2 * ARC, drop);
     const tab = n.look ? `${RR.LOOKS[n.look][1]} ▾` : n.name ? `saved as ${n.name} ▾` : n.capture ? `group ${nums.get(n.id) || "?"} (captured) ▾` : "group ▾";
     const tabW = textWidth(tab, "600 11px system-ui, sans-serif") + 16;
     const w = Math.max(seq.w + ARC * 2, n.look || n.name || n.capture ? tabW : 0), up = seq.up + 18, down = seq.down + 6;
     return {
-      w, up, down,
+      w, up, down, exitDy: seq.exitDy || 0,
       render(L, x, y) {
         const kind = (n.look ? " rr-look" : n.name ? " rr-named" : "") + (linked.has(n.id) ? " rr-linked" : "");
         if (linked.has(n.id)) L.groups.set(n.id, { x: x + 2, top: y - up + 2, bottom: y + down, w: w - 4 });
@@ -353,7 +363,7 @@
         const sx = x + (w - seq.w) / 2;
         line(L, x, y, sx);
         seq.render(L, sx, y);
-        line(L, sx + seq.w, y, x + w);
+        line(L, sx + seq.w, y + (seq.exitDy || 0), x + w);
       },
     };
   }
@@ -388,35 +398,37 @@
     const label = n.min === 0 && !RR.fixed(n) ? 12 : 0; // an "optional" label stands above its bypass line
     const W = Math.max(core.w, tw + 8), extra = lines.length * NOTE_LH + 6 + label, dx = (W - core.w) / 2;
     return {
-      w: W, up: core.up + extra, down: core.down,
+      w: W, up: core.up + extra, down: core.down, exitDy: core.exitDy || 0,
       render(L, x, y) {
-        if (dx) { line(L, x, y, x + dx); line(L, x + dx + core.w, y, x + W); }
+        if (dx) { line(L, x, y, x + dx); line(L, x + dx + core.w, y + (core.exitDy || 0), x + W); }
         core.render(L, x + dx, y);
         drawNote(L, lines, x + W / 2, y - core.up - extra, "middle", n.id);
       },
     };
   }
 
-  function layoutNode(n, room) {
+  /** `drop`: it may leave lower than it came in (see layoutSeq), if nothing after it needs it level. */
+  function layoutNode(n, room, drop) {
     // wrap only what does not fit as it is, from the outside in, so small groups deep inside stay on one line
     const natural = layoutPiece(n);
-    const core = room === undefined || natural.w <= room ? natural : layoutPiece(n, room);
+    const core = room === undefined || natural.w <= room ? natural : layoutPiece(n, room, drop);
     return n.note ? withNote(core, n) : core;
   }
 
-  function layoutPiece(n, room) {
+  function layoutPiece(n, room, drop) {
     const check = RR.fixed(n); // a check or an edge is never repeated
     const optional = n.min === 0 && !check;
     const loops = (n.max === null || n.max > 1) && !check;
     const side = optional || loops ? ARC * 2 : 0;
     const innerRoom = room === undefined ? undefined : room - side * 2;
-    const inner = n.type === "choice" ? layoutChoice(n, innerRoom) : n.type === "group" ? layoutGroup(n, innerRoom) : layoutBox(n);
+    // a bypass or a loop joins both ends at one level: only a piece with neither may leave lower
+    const inner = n.type === "choice" ? layoutChoice(n, innerRoom) : n.type === "group" ? layoutGroup(n, innerRoom, drop && !side) : layoutBox(n);
     const label = (n.min === 1 && n.max === 1) || check ? "" : repeatLabel(n.min, n.max) + (n.lazy && n.min !== n.max ? ", fewest" : "");
     const w = inner.w + side * 2;
     const up = inner.up + (optional ? BYPASS : 0);
     const down = inner.down + (loops ? LOOP + 14 : optional ? 0 : 0);
     return {
-      w, up, down,
+      w, up, down, exitDy: side ? 0 : inner.exitDy || 0,
       render(L, x, y) {
         if (side) { line(L, x, y, x + side); line(L, x + w - side, y, x + w); }
         inner.render(L, x + side, y);
@@ -450,7 +462,7 @@
     const out = [];
     let from = 0, w = GAP;
     parts.forEach((p, i) => {
-      if (i > from && w + p.w + GAP > room) { out.push([from, i]); from = i; w = GAP; }
+      if (i > from && (w + p.w + GAP > room || parts[i - 1].exitDy)) { out.push([from, i]); from = i; w = GAP; } // after one that leaves lower: a new row
       w += p.w + GAP;
     });
     out.push([from, parts.length]);
@@ -469,7 +481,7 @@
     const x0 = MARGIN, left = x0 + startW;
     const avail = Math.max(300, els.diagram.clientWidth - 20);
     const room = avail / MIN_SCALE - left - endW - MARGIN; // the track's width per row at the smallest size
-    const parts = items.map((n) => layoutNode(n, room - 2 * GAP)); // a piece wider than a row wraps inside itself
+    const parts = items.map((n) => layoutNode(n, room - 2 * GAP, true)); // a piece wider than a row wraps inside itself
     const spans = parts.length ? rows(parts, room) : [[0, 0]];
     // comments on the start and the end (^ and $ of a verbose regex): over the first and the last row
     const startNote = pattern.startNote ? noteLines(pattern.startNote, 0).lines : null;
@@ -484,7 +496,7 @@
         Math.max(r === 0 ? noteH(startNote) : 0, r === spans.length - 1 ? noteH(endNote) : 0);
       const down = Math.max(10, ...ps.map((p) => p.down));
       y += up + (r ? RETURN : 0);
-      const row = { from, to, w: parts.length ? w : GAP * 1.4, up, down, y };
+      const row = { from, to, w: parts.length ? w : GAP * 1.4, up, down, y, exit: ps.length ? ps[ps.length - 1].exitDy || 0 : 0 };
       y += down + STRIP;
       return row;
     });
@@ -513,24 +525,26 @@
           L.frames.append(s("rect", { x: cx + 2, y: row.y + row.down + 8, width: Math.max(4, parts[i].w - 4), height: 4, rx: 2,
             class: `rr-strip rr-sec-${i % RR.SECTION_COLOURS}`, "data-testid": "rr-strip", "data-section": i }));
           cx += parts[i].w;
-          line(L, cx, row.y, cx + GAP); plus(L, cx + GAP / 2, row.y, items, i + 1); cx += GAP;
+          const ey = row.y + (parts[i].exitDy || 0);
+          line(L, cx, ey, cx + GAP); plus(L, cx + GAP / 2, ey, items, i + 1); cx += GAP;
         }
       }
       const next = lay[r + 1];
       if (next) {
         // down from the end of this row, back to the left, and down into the start of the next
-        const xr = cx, xl = left - ARC * 2;
+        const xr = cx, xl = left - ARC * 2, ey = row.y + row.exit; // from where the row leaves (lower, after a wrapped group)
         const yr = row.y + row.down + STRIP + (next.y - next.up - row.y - row.down - STRIP) / 2;
         L.lines.append(s("path", { class: "rr-track rr-wrap", "data-testid": "rr-wrap",
-          d: `M${xr} ${row.y}Q${xr + ARC} ${row.y} ${xr + ARC} ${row.y + ARC}V${yr - ARC}Q${xr + ARC} ${yr} ${xr} ${yr}` +
+          d: `M${xr} ${ey}Q${xr + ARC} ${ey} ${xr + ARC} ${ey + ARC}V${yr - ARC}Q${xr + ARC} ${yr} ${xr} ${yr}` +
              `H${xl + ARC}Q${xl} ${yr} ${xl} ${yr + ARC}V${next.y - ARC}Q${xl} ${next.y} ${xl + ARC} ${next.y}H${left}` }));
         const mx = (xr + xl) / 2; // arrow: the line back runs to the left
         L.lines.append(s("path", { class: "rr-arrowhead", d: `M${mx + 4} ${yr - 4}L${mx - 2} ${yr}L${mx + 4} ${yr + 4}` }));
       } else {
-        line(L, cx, row.y, cx + endW - 15);
+        const ye = row.y + row.exit;
+        line(L, cx, ye, cx + endW - 15);
         const xe = cx + endW - 8;
-        L.shapes.append(s("g", { class: "rr-end" }, s("circle", { cx: xe, cy: row.y, r: 7, class: "rr-end-ring" }),
-          s("circle", { cx: xe, cy: row.y, r: 3.5 }), s("text", { x: xe, y: row.y - 14 }, "end")));
+        L.shapes.append(s("g", { class: "rr-end" }, s("circle", { cx: xe, cy: ye, r: 7, class: "rr-end-ring" }),
+          s("circle", { cx: xe, cy: ye, r: 3.5 }), s("text", { x: xe, y: ye - 14 }, "end")));
         if (endNote) drawNote(L, endNote, xe + 8, row.y - row.up, "end", "end");
       }
     });
@@ -669,6 +683,7 @@
   function renderOutput() {
     renderRegex();
     els.sentence.textContent = RR.sentence(pattern);
+    renderVerbose();
     els.whole.checked = pattern.whole;
     if (document.activeElement !== els.name) els.name.value = pattern.name || "";
     els.nameError.hidden = RR.validName(pattern.name);
@@ -676,6 +691,15 @@
     els.redo.disabled = !redo.length;
     renderExamples();
     renderTry();
+  }
+
+  /** The verbose form, its comments in the comment colour. */
+  function renderVerbose() {
+    const text = pattern.items.length ? RR.toVerbose(pattern) : "";
+    els.verbose.replaceChildren(...text.split("\n").map((l) => {
+      const k = l.search(/(^|\s)# /); // the regex never has an unescaped "# " (it is written \#)
+      return k < 0 ? `${l}\n` : h("span", {}, l.slice(0, k), h("span", { class: "rr-vcomment" }, l.slice(k)), "\n");
+    }));
   }
 
   /** The regex with syntax colours, each top-level piece's part underlined in its section colour. */
@@ -1410,7 +1434,7 @@
   function init() {
     for (const id of ["diagram", "editor", "regex", "sentence", "whole", "name", "nameError", "examples", "tryInput", "tryOut", "undo", "redo",
       "preset", "new", "copy", "more", "input", "learnGo", "explainGo", "notes", "inputError", "inputSame",
-      "zoomIn", "zoomOut", "zoomFit", "zoomReset", "zoomLevel", "mapOn", "minimap", "plainCols", "plainColsRow"])
+      "zoomIn", "zoomOut", "zoomFit", "zoomReset", "zoomLevel", "mapOn", "minimap", "plainCols", "plainColsRow", "verbose", "copyVerbose"])
       els[id] = document.getElementById(`rr-${id}`);
     // Start from values or a regex: one box, a button for each (values, or a text file, can be dropped on it)
     els.learnGo.addEventListener("click", learn);
@@ -1437,6 +1461,17 @@
     els.more.addEventListener("click", renderExamples);
     els.undo.addEventListener("click", () => restore(undo, redo));
     els.redo.addEventListener("click", () => restore(redo, undo));
+    for (const b of [els.copyVerbose, document.getElementById("rr-copyVerbose2")]) b.addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText(RR.toVerbose(pattern)); b.textContent = "Copied"; }
+      catch (_) { b.textContent = "Select and Ctrl+C"; }
+      setTimeout(() => { b.textContent = "Copy"; }, 1500);
+    });
+    const vd = document.getElementById("rr-verboseDialog");
+    document.getElementById("rr-openVerbose").addEventListener("click", () => {
+      vd.querySelector("pre").replaceChildren(...Array.from(els.verbose.childNodes, (c) => c.cloneNode(true)));
+      vd.showModal();
+    });
+    vd.addEventListener("click", (e) => { if (e.target === vd) vd.close(); });
     els.copy.addEventListener("click", async () => {
       try { await navigator.clipboard.writeText(RR.toRegex(pattern)); els.copy.textContent = "Copied"; }
       catch (_) { els.copy.textContent = "Select and Ctrl+C"; }

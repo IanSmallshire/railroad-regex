@@ -98,6 +98,22 @@
       <small class="rr-hint">In AzureAnon a capture name is the category the match is added to.</small>
       <h3>In words</h3>
       <p id="rr-sentence" data-testid="rr-sentence"></p>
+      <details class="rr-verbose-box" open>
+        <summary><h3>Verbose, with comments</h3></summary>
+        <small class="rr-hint">The same regex in sections, as in the diagram, each with a comment saying what it matches.
+          For Python's re.VERBOSE, or to keep as a comment beside the one-line regex.</small>
+        <div class="rr-regex-box"><pre id="rr-verbose" class="rr-verbose" data-testid="rr-verbose"></pre>
+          <span class="rr-buttons-col">
+            <button type="button" id="rr-copyVerbose" class="rr-small" data-testid="rr-copy-verbose">Copy</button>
+            <button type="button" id="rr-openVerbose" class="rr-small" data-testid="rr-open-verbose" title="Show it full width">Open</button></span></div>
+      </details>
+      <dialog id="rr-verboseDialog" class="rr-about rr-verbose-dialog" data-testid="rr-verbose-dialog" aria-label="Verbose regex with comments">
+        <h2>Verbose regex, with comments</h2>
+        <pre class="rr-verbose" data-testid="rr-verbose-full"></pre>
+        <form method="dialog" class="rr-ask-buttons">
+          <button type="button" class="rr-small" id="rr-copyVerbose2" data-testid="rr-copy-verbose-2">Copy</button>
+          <button type="submit" class="rr-about-close">Close</button></form>
+      </dialog>
     </section>
 
     <!-- 3: what it matches -->
