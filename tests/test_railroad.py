@@ -978,6 +978,7 @@ def test_the_map_shows_for_a_big_diagram_and_moves_the_view(rr):
     rr.mouse.click(b["x"] + b["width"] / 2, b["y"] + b["height"] * 0.8)
     top = canvas(rr).evaluate("c => c.scrollTop")
     assert top > 0
+    rr.wait_for_function("() => +document.querySelector('[data-testid=rr-minimap-view]').getAttribute('y') > 0")  # on the scroll event
     view = rr.get_by_test_id("rr-minimap-view").bounding_box()
     assert view["y"] > b["y"] + b["height"] * 0.5                 # the outline moved down with it
     rr.get_by_test_id("rr-map-on").uncheck()
