@@ -104,6 +104,8 @@ def test_build_the_example_by_clicking(rr):
     rr.get_by_test_id("rr-repeat-kind").select_option("exactly")
     expect(rr.get_by_test_id("rr-fragment")).to_have_text("[a-z]{4}")
     assert regex(rr) == "^loc-(?:abc|def)-[a-z]{4}$"
+    expect(rr.get_by_test_id("rr-step-value-count")).to_have_text("4")    # picked: − 4 + times
+    rr.keyboard.press("Escape")
     expect(rr.get_by_test_id("rr-repeat")).to_have_text(["4 times"])
 
 
@@ -679,7 +681,7 @@ def test_a_back_reference_is_drawn_with_a_dotted_line_to_its_group(rr):
     group = rr.locator(f'[data-testid=rr-group][data-id="{link.get_attribute("data-to")}"]')
     expect(group).to_have_class(re.compile("rr-linked"))
     expect(group.get_by_test_id("rr-group-tab")).to_contain_text("group 1 (captured)")
-    expect(rr.locator("[data-type=ref]")).to_contain_text("same as group 1")
+    expect(rr.get_by_test_id("rr-diagram").locator("[data-type=ref]")).to_contain_text("same as group 1")
     # every example closes with the quote it opened with, and the colours still work
     values = rr.get_by_test_id("rr-example").all_inner_texts()
     assert values
@@ -723,7 +725,10 @@ def test_a_repeat_can_be_made_lazy(rr):
     rr.locator("[data-type=chars]").click()
     rr.get_by_test_id("rr-lazy").check()
     assert regex(rr) == "a[0-9]{1,3}?b"
+    expect(rr.get_by_test_id("rr-repeat-steps")).to_contain_text("fewest")   # picked: its steppers show it
+    rr.keyboard.press("Escape")
     expect(rr.get_by_test_id("rr-repeat")).to_contain_text("fewest")
+    rr.locator("[data-type=chars]").click()
     rr.get_by_test_id("rr-lazy").uncheck()
     assert regex(rr) == "a[0-9]{1,3}b"
 
@@ -1567,6 +1572,115 @@ def test_pull_out_from_the_piece_pane_and_right_click(rr):
     rr.get_by_test_id("rr-choice").locator("text").first.click()
     rr.get_by_test_id("rr-pull-out-button").click()
     expect(rr.get_by_test_id("rr-regex")).to_have_text("^ab(?:c|d)$")
+
+
+# --- naming a group on the diagram, icons in the right-click menu ------------------------------------------
+
+def test_name_a_group_on_the_diagram(rr):
+    decode(rr, "^(?:a[0-9])+$")
+    rr.get_by_test_id("rr-group-name-btn").click()
+    box = rr.get_by_test_id("rr-name-input")
+    expect(box).to_be_focused()
+    box.fill("9x")
+    box.press("Enter")
+    expect(rr.get_by_test_id("rr-name-error")).to_be_visible()      # not a valid name: nothing changes
+    expect(rr.get_by_test_id("rr-regex")).to_have_text("^(?:a[0-9])+$")
+    box.fill("code")
+    box.press("Enter")
+    expect(rr.get_by_test_id("rr-regex")).to_have_text("^(?<code>a[0-9])+$")
+    expect(rr.get_by_test_id("rr-group-name-btn")).to_contain_text("rename")
+    rr.get_by_test_id("rr-group-name-btn").click()
+    rr.get_by_test_id("rr-name-remove").click()
+    expect(rr.get_by_test_id("rr-regex")).to_have_text("^(?:a[0-9])+$")
+    rr.locator("#rr-undo").click()
+    expect(rr.get_by_test_id("rr-regex")).to_have_text("^(?<code>a[0-9])+$")
+
+
+def test_name_a_group_from_the_right_click_menu(rr):
+    decode(rr, "^x(?:a[0-9])+$")
+    rr.get_by_test_id("rr-group").locator("rect").first.click(button="right", position={"x": 6, "y": 30})
+    rr.get_by_test_id("rr-ctx-name").click()
+    rr.get_by_test_id("rr-name-input").fill("pair")
+    rr.get_by_test_id("rr-name-save").click()
+    expect(rr.get_by_test_id("rr-regex")).to_have_text("^x(?<pair>a[0-9])+$")
+
+
+def test_a_check_has_no_name_button(rr):
+    decode(rr, "^(?=ab)a$")
+    expect(rr.get_by_test_id("rr-group-name-btn")).to_have_count(0)
+
+
+def test_the_right_click_menu_shows_small_examples(rr):
+    decode(rr, "loc-01x")
+    node(rr, "loc-01x").click(button="right")
+    menu = rr.get_by_test_id("rr-context-menu")
+    expect(menu.get_by_test_id("rr-ctx-split").locator(".rr-menu-icon .rr-mini")).to_have_count(4)
+    expect(menu.get_by_test_id("rr-ctx-delete").locator(".rr-menu-icon")).to_have_count(1)
+    for b in menu.locator("button").all():                                # every item has its example
+        expect(b.locator(".rr-menu-icon")).to_have_count(1)
+
+
+# --- characters: optional, and stepping how many times in the diagram ------------------------------------
+
+def test_make_characters_optional(rr):
+    decode(rr, "^x[a-z]{4}$")
+    node(rr, "a–z").click()
+    rr.get_by_test_id("rr-chars-optional").check()
+    expect(rr.get_by_test_id("rr-regex")).to_have_text("^x(?:[a-z]{4})?$")
+    expect(rr.get_by_test_id("rr-chars-optional")).to_be_checked()     # still the characters in the pane
+    rr.get_by_test_id("rr-chars-optional").uncheck()
+    expect(rr.get_by_test_id("rr-regex")).to_have_text("^x[a-z]{4}$")
+
+
+def test_make_characters_optional_from_the_menu(rr):
+    decode(rr, "^x[a-z]{4}$")
+    node(rr, "a–z").click(button="right")
+    expect(rr.get_by_test_id("rr-ctx-once")).to_have_count(0)             # not "just once": that would be one character
+    rr.get_by_test_id("rr-ctx-optional").click()
+    expect(rr.get_by_test_id("rr-regex")).to_have_text("^x(?:[a-z]{4})?$")
+    node(rr, "a–z").click(button="right")
+    expect(rr.get_by_test_id("rr-ctx-optional")).to_contain_text("Not optional")
+    rr.get_by_test_id("rr-ctx-optional").click()
+    expect(rr.get_by_test_id("rr-regex")).to_have_text("^x[a-z]{4}$")
+
+
+def test_how_many_characters_from_the_right_click_menu(rr):
+    decode(rr, "^x[a-z]{4}$")
+    node(rr, "a–z").click(button="right")
+    expect(rr.get_by_test_id("rr-ctx-times-exactly")).to_be_disabled()   # what it is now
+    rr.get_by_test_id("rr-ctx-times-between").click()
+    expect(rr.get_by_test_id("rr-regex")).to_have_text("^x[a-z]{4,6}$")
+    expect(rr.get_by_test_id("rr-step-value-max")).to_have_text("6")      # picked: step it in the diagram
+    node(rr, "a–z").click(button="right")
+    rr.get_by_test_id("rr-ctx-times-atleast").click()
+    expect(rr.get_by_test_id("rr-regex")).to_have_text("^x[a-z]{4,}$")
+    node(rr, "a–z").click(button="right")
+    rr.get_by_test_id("rr-ctx-times-exactly").click()
+    expect(rr.get_by_test_id("rr-regex")).to_have_text("^x[a-z]{4}$")
+
+
+def test_step_how_many_times_in_the_diagram(rr):
+    decode(rr, "^[a-z]{4}$")
+    expect(rr.get_by_test_id("rr-repeat-steps")).to_have_count(0)
+    rr.get_by_test_id("rr-repeat").click()                                # picks the piece: − / + appear
+    rr.get_by_test_id("rr-step-up-count").click()
+    rr.get_by_test_id("rr-step-up-count").click()
+    expect(rr.get_by_test_id("rr-regex")).to_have_text("^[a-z]{6}$")
+    expect(rr.get_by_test_id("rr-step-value-count")).to_have_text("6")
+    rr.get_by_test_id("rr-step-down-count").click()
+    expect(rr.get_by_test_id("rr-regex")).to_have_text("^[a-z]{5}$")
+    rr.locator("#rr-undo").click()                                       # quick clicks: one undo step
+    expect(rr.get_by_test_id("rr-regex")).to_have_text("^[a-z]{4}$")
+
+
+def test_step_a_range_in_the_diagram(rr):
+    decode(rr, "^[a-z]{1,2}$")
+    node(rr, "a–z").click()
+    rr.get_by_test_id("rr-step-up-max").click()
+    expect(rr.get_by_test_id("rr-regex")).to_have_text("^[a-z]{1,3}$")
+    rr.get_by_test_id("rr-step-up-min").click()
+    rr.get_by_test_id("rr-step-up-min").click()
+    expect(rr.get_by_test_id("rr-regex")).to_have_text("^[a-z]{3}$")      # the same both ends: exactly 3
 
 
 def test_the_text_buttons_show_small_examples(rr):

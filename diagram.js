@@ -366,7 +366,9 @@
     const seq = layoutSeq(n.items, room === undefined ? undefined : room - 2 * ARC, drop);
     const tab = n.look ? `${RR.LOOKS[n.look][1]} ▾` : n.name ? `saved as ${n.name} ▾` : n.capture ? `group ${nums.get(n.id) || "?"} (captured) ▾` : "group ▾";
     const tabW = textWidth(tab, "600 11px system-ui, sans-serif") + 16;
-    const w = Math.max(seq.w + ARC * 2, n.look || n.name || n.capture ? tabW : 0), up = seq.up + 18, down = seq.down + 6;
+    const nameLabel = n.name ? "rename" : "name";
+    const nameW = n.look ? 0 : textWidth(nameLabel, "600 10px system-ui, sans-serif") + 14; // top right: name the group here
+    const w = Math.max(seq.w + ARC * 2, n.look ? tabW : tabW + nameW + 8), up = seq.up + 18, down = seq.down + 6;
     return {
       w, up, down, exitDy: seq.exitDy || 0,
       render(L, x, y) {
@@ -380,6 +382,15 @@
         s("title", {}, RR.describeNode(n)),
         s("text", { x: x + 8, y: y - up + 13, class: "rr-choice-tab", "data-testid": "rr-group-tab" }, tab));
         L.frames.append(frame);
+        if (!n.look) {
+          const ex = x + w - 4 - nameW - 3, ey = y - up + 4;
+          const open = (e) => { e.stopPropagation(); openNameMenu(n, e.currentTarget); };
+          L.plus.append(s("g", { class: "rr-choice-edit rr-group-name-btn", role: "button", tabindex: "0", "data-testid": "rr-group-name-btn",
+            "aria-label": n.name ? `Rename this group (saved as ${n.name})` : "Name this group (save what it matches)",
+            onclick: open, onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(e); } } },
+          s("title", {}, n.name ? `Saved as ${n.name}: rename it` : "Name it: save what it matches under a name"),
+          s("rect", { x: ex, y: ey, width: nameW, height: 14, rx: 7 }), s("text", { x: ex + nameW / 2, y: ey + 10.5 }, nameLabel)));
+        }
         const sx = x + (w - seq.w) / 2;
         line(L, x, y, sx);
         seq.render(L, sx, y);
@@ -464,10 +475,64 @@
             d: `M${r - side} ${y}Q${r - ARC} ${y} ${r - ARC} ${y + ARC}V${ly - ARC}Q${r - ARC} ${ly} ${r - 2 * ARC} ${ly}H${x + 2 * ARC}Q${x + ARC} ${ly} ${x + ARC} ${ly - ARC}V${y + ARC}Q${x + ARC} ${y} ${x + side} ${y}` }));
           const mx = x + w / 2; // arrow: the loop runs back to the left
           L.lines.append(s("path", { class: "rr-arrowhead", d: `M${mx + 3} ${ly - 4}L${mx - 3} ${ly}L${mx + 3} ${ly + 4}` }));
-          L.labels.append(s("text", { x: x + w / 2, y: ly + 13, class: "rr-repeat", "data-testid": "rr-repeat" }, label));
+          drawRepeat(L, n, x + w / 2, ly + 13, label);
         }
       },
     };
+  }
+
+  const REPEAT_FONT = "11px system-ui, sans-serif";
+
+  /** The "4 times" under a loop. A click picks the piece; once picked, each number has − and + beside it, to step it
+      here in the diagram (quick clicks are one undo step). */
+  function drawRepeat(L, n, cx, y, label) {
+    const pick = (e) => { e.stopPropagation(); select(n.id); };
+    const steps = isSelected(n.id) && !range.length ? repeatSteps(n) : null;
+    if (steps && n.lazy && n.min !== n.max) steps[steps.length - 1] += ", fewest";
+    if (!steps) {
+      L.labels.append(s("g", { class: "rr-repeat-pick", onclick: pick }, s("title", {}, "Click to pick it, then − / + to change how many times"),
+        s("text", { x: cx, y, class: "rr-repeat", "data-testid": "rr-repeat" }, label)));
+      return;
+    }
+    // [text | {value, down, up, key}] laid out in a row, centred on cx
+    const BW = 14, GAPW = 3;
+    const widths = steps.map((p) => (typeof p === "string" ? textWidth(p, REPEAT_FONT) : textWidth(String(p.value), REPEAT_FONT) + 2 * (BW + GAPW)));
+    let at = cx - widths.reduce((a, b) => a + b + 4, -4) / 2;
+    const g = s("g", { class: "rr-repeat-steps", "data-testid": "rr-repeat-steps" });
+    steps.forEach((p, k) => {
+      if (typeof p === "string") {
+        g.append(s("text", { x: at + widths[k] / 2, y, class: "rr-repeat" }, p));
+      } else {
+        const vw = textWidth(String(p.value), REPEAT_FONT);
+        const btn = (bx, sign, act, can, testid) => s("g", { class: `rr-step${can ? "" : " rr-step-off"}`, role: "button", tabindex: can ? "0" : "-1",
+          "data-testid": testid, "aria-label": `${sign === "+" ? "More" : "Fewer"} (${p.key})`,
+          onclick: (e) => { e.stopPropagation(); if (can) change(act, `step-${n.id}`); },
+          onkeydown: (e) => { if ((e.key === "Enter" || e.key === " ") && can) { e.preventDefault(); e.stopPropagation(); change(act, `step-${n.id}`); } } },
+        s("circle", { cx: bx + BW / 2, cy: y - 4, r: BW / 2 }), s("text", { x: bx + BW / 2, y: y }, sign === "+" ? "+" : "−"));
+        g.append(btn(at, "-", p.down, p.canDown, `rr-step-down-${p.key}`));
+        g.append(s("text", { x: at + BW + GAPW + vw / 2, y, class: "rr-repeat rr-step-value", "data-testid": `rr-step-value-${p.key}` }, String(p.value)));
+        g.append(btn(at + BW + 2 * GAPW + vw, "+", p.up, p.canUp, `rr-step-up-${p.key}`));
+      }
+      at += widths[k] + 4;
+    });
+    L.plus.append(g);
+  }
+
+  /** The parts of a repeat label with steppers, or null when it has no number to step: "4 times" ->
+      [{4}, "times"]; "1–3 times" -> [{1}, "to", {3}, "times"]; "2 or more times" -> [{2}, "or more times"]. */
+  function repeatSteps(n) {
+    if (RR.fixed(n) || (n.min === 1 && n.max === 1)) return null;
+    if (n.max !== null && n.min === n.max) {
+      return [{ key: "count", value: n.min, canDown: n.min > 1, canUp: true,
+        down: () => { n.min -= 1; n.max = n.min; }, up: () => { n.min += 1; n.max = n.min; } }, "times"];
+    }
+    if (n.max === null) {
+      if (n.min < 1) return null; // any number of times: no number
+      return [{ key: "min", value: n.min, canDown: n.min > 1, canUp: true, down: () => { n.min -= 1; }, up: () => { n.min += 1; } }, "or more times"];
+    }
+    if (n.min === 0 && n.max === 1) return null; // optional
+    return [{ key: "min", value: n.min, canDown: n.min > 0, canUp: n.min < n.max, down: () => { n.min -= 1; }, up: () => { n.min += 1; } }, "to",
+      { key: "max", value: n.max, canDown: n.max > Math.max(1, n.min), canUp: true, down: () => { n.max -= 1; }, up: () => { n.max += 1; } }, "times"];
   }
 
   // --- render ------------------------------------------------------------------------------------
@@ -997,6 +1062,23 @@
     chars: () => ({ before: [mini("letters", "a–z"), mini("digits", "0–9")], after: [mini("alnum", "a–z0–9")] }),
     // the selected piece (outlined) swaps places with its neighbour
     moveLeft: () => ({ arrow: "↙", before: [mini("text", "ab"), mini("text rr-mini-sel", "cd")], after: [mini("text rr-mini-sel", "cd"), mini("text", "ab")] }),
+    split: () => ({ before: [mini("text", "ab-01")], after: [mini("text", "ab"), mini("text", "-"), mini("text", "01")] }),
+    textToChars: () => ({ before: [mini("text", "a1")], after: [mini("alnum", "a–z0–9")] }),
+    choiceToChars: () => ({ before: [h("span", { class: "rr-mini-choice" }, mini("text", "6"), mini("text", "65"))], after: [mini("digits", "0–9")] }),
+    // as in the diagram: a line over the piece that goes round it, its label ("?") on top
+    optional: () => ({ before: [mini("text", "ab")], after: [h("span", { class: "rr-mini-opt" }, h("span", { class: "rr-mini-opt-q" }, "?"),
+      h("span", { class: "rr-mini-opt-line" }), mini("text", "ab"))] }),
+    repeat: () => ({ before: [mini("text", "ab")], after: [mini("text", "ab"), h("span", { class: "rr-mini-times" }, "1+")] }),
+    once: () => ({ before: [mini("text", "ab"), h("span", { class: "rr-mini-times" }, "1+")], after: [mini("text", "ab")] }),
+    times: (t) => [mini("letters", "a–z"), h("span", { class: "rr-mini-count" }, t)],
+    note: () => [h("span", { class: "rr-mini-note" }, "# …"), mini("text", "ab")],
+    copy: () => [h("span", { class: "rr-mini-code" }, "/ab/")],
+    name: () => ({ before: [h("span", { class: "rr-mini-group" }, mini("text", "ab"))],
+      after: [h("span", { class: "rr-mini-group rr-mini-named" }, h("span", { class: "rr-mini-tag" }, "id"), mini("text", "ab"))] }),
+    pullOut: () => ({ before: [h("span", { class: "rr-mini-choice" }, mini("text", "abc"), mini("text", "abd"))],
+      after: [mini("text", "ab"), h("span", { class: "rr-mini-choice" }, mini("text", "c"), mini("text", "d"))] }),
+    covered: () => [mini("text", "a1"), h("span", { class: "rr-mini-bang" }, "!")],
+    addOption: () => [h("span", { class: "rr-mini-choice" }, mini("text", "a"), h("span", { class: "rr-mini-plus" }, "+"))],
     moveRight: () => ({ arrow: "↘", before: [mini("text rr-mini-sel", "ab"), mini("text", "cd")], after: [mini("text", "cd"), mini("text rr-mini-sel", "ab")] }),
   };
 
@@ -1062,7 +1144,7 @@
     const found = RR.coveredOptions(n);
     return [item(found.length ? `Remove the ${found.length} covered option${found.length > 1 ? "s" : ""}` : "No covered options",
       found.length ? "marked !: another option matches them too, so what the one of matches stays the same"
-        : "no fixed-text option is matched by another option too", () => removeCovered(n), "rr-choice-menu-remove-covered", !found.length)];
+        : "no fixed-text option is matched by another option too", () => removeCovered(n), "rr-choice-menu-remove-covered", !found.length, ICONS.covered())];
   }
 
   /** "options 1, 2 and 4" */
@@ -1085,9 +1167,9 @@
     const items = [item(all ? "Pull out the common start/end" : "No common start/end",
       all ? `${pulledWords(all)}: one path with a one of for the parts that differ`
         : some ? "the options do not all start or end the same" : "no two options start or end the same",
-      () => pullOut(n, null), "rr-pull-out", !all)];
+      () => pullOut(n, null), "rr-pull-out", !all, ICONS.pullOut())];
     if (some) items.push(item(`Pull out from ${optionWords(best)}`, `${pulledWords(some)}: they share the most`,
-      () => pullOut(n, best), "rr-pull-out-some"));
+      () => pullOut(n, best), "rr-pull-out-some", false, ICONS.pullOut()));
     return items;
   }
 
@@ -1124,9 +1206,17 @@
     els.menuAnchor = anchor;
   }
 
-  /** One entry of a menu: a label in bold over a few words on what it does. */
-  const item = (label, words, act, testid, disabled) => h("button", { type: "button", role: "menuitem", "data-testid": testid, disabled: !!disabled,
-    onclick: () => { closeMenu(); act(); } }, h("span", { class: "rr-menu-words" }, h("strong", {}, label), words ? h("span", {}, words) : null));
+  /** One entry of a menu: a label in bold over a few words on what it does, and a small example of it when `icon` is
+      given (an ICONS example: [pieces], or { before, after } shown as before → after), on the right. */
+  const item = (label, words, act, testid, disabled, icon) => h("button", { type: "button", role: "menuitem", "data-testid": testid, disabled: !!disabled,
+    onclick: () => { closeMenu(); act(); } }, h("span", { class: "rr-menu-words" }, h("strong", {}, label), words ? h("span", {}, words) : null),
+  icon ? menuIcon(icon) : null);
+
+  function menuIcon(example) {
+    const row = Array.isArray(example) ? example
+      : [...example.before, h("span", { class: "rr-mini-arrow" }, "→"), ...example.after];
+    return h("span", { class: "rr-menu-icon", "aria-hidden": "true" }, h("span", { class: "rr-mini-row" }, ...row));
+  }
 
   /** Show a menu under `rect` (default: the anchor's), following `anchor` as the view moves. */
   function showMenu(menu, anchor, rect) {
@@ -1147,11 +1237,11 @@
       const t = RR.mergeText(r.nodes), c = RR.toChars(r.nodes);
       showMenu(h("div", { class: "rr-menu", role: "menu", "data-testid": "rr-context-menu" },
         h("div", { class: "rr-menu-title" }, `${r.count} pieces`),
-        item("Group them", "one piece, to make optional or repeat together", groupSelection, "rr-ctx-group"),
-        item("Merge into text", t ? `“${t.text}”` : "only text, each a fixed number of times", () => mergeText(r.list, r.index, r.count), "rr-ctx-merge-text", !t),
-        item("Merge into characters", c ? `${RR.toRegexBody([c])}: ${RR.describeNode(c)}` : "not possible for these pieces", () => toChars(r.list, r.index, r.count), "rr-ctx-merge-chars", !c),
-        item("Copy as regex", RR.toRegexBody(r.nodes), () => copyText(RR.toRegexBody(r.nodes)), "rr-ctx-copy"),
-        item("Delete them", "", removeRange, "rr-ctx-delete")), anchorFor(), rect);
+        item("Group them", "one piece, to make optional or repeat together", groupSelection, "rr-ctx-group", false, ICONS.group()),
+        item("Merge into text", t ? `“${t.text}”` : "only text, each a fixed number of times", () => mergeText(r.list, r.index, r.count), "rr-ctx-merge-text", !t, ICONS.text()),
+        item("Merge into characters", c ? `${RR.toRegexBody([c])}: ${RR.describeNode(c)}` : "not possible for these pieces", () => toChars(r.list, r.index, r.count), "rr-ctx-merge-chars", !c, ICONS.chars()),
+        item("Copy as regex", RR.toRegexBody(r.nodes), () => copyText(RR.toRegexBody(r.nodes)), "rr-ctx-copy", false, ICONS.copy()),
+        item("Delete them", "", removeRange, "rr-ctx-delete", false, ICONS.del(true))), anchorFor(), rect);
       return;
     }
     if (selected !== id || range.length) select(id);
@@ -1161,27 +1251,101 @@
     const titles = { text: "Text", chars: "Characters", any: "Any character", choice: "One of", group: n.look ? "Check" : "Group", raw: "Regex", edge: "Start / end", ref: "Same text again" };
     if (n.type === "text") {
       const breaks = RR.textBreaks(n.text);
-      items.push(item("Convert to characters", n.text ? RR.toRegexBody([RR.textToChars(n)]) : "type some text first", () => textToChars(n), "rr-ctx-chars", !n.text),
-        item("Split into parts", breaks.length ? "between letters, digits and other characters" : "it is all one kind", () => splitText(n, breaks), "rr-ctx-split", !breaks.length));
+      items.push(item("Convert to characters", n.text ? RR.toRegexBody([RR.textToChars(n)]) : "type some text first", () => textToChars(n), "rr-ctx-chars", !n.text, ICONS.textToChars()),
+        item("Split into parts", breaks.length ? "between letters, digits and other characters" : "it is all one kind", () => splitText(n, breaks), "rr-ctx-split", !breaks.length, ICONS.split()));
     }
     if (n.type === "choice") {
       const c = RR.toChars([n]);
-      items.push(item("Convert to characters", c ? RR.toRegexBody([c]) : "not possible for these options", () => toChars(at.list, at.index, 1), "rr-ctx-chars", !c),
-        ...pullOutItems(n, item), ...coveredItems(n, item), item("Add an option", "", () => addOption(n, anchorFor()), "rr-ctx-add-option"));
+      items.push(item("Convert to characters", c ? RR.toRegexBody([c]) : "not possible for these options", () => toChars(at.list, at.index, 1), "rr-ctx-chars", !c, ICONS.choiceToChars()),
+        ...pullOutItems(n, item), ...coveredItems(n, item), item("Add an option", "", () => addOption(n, anchorFor()), "rr-ctx-add-option", false, ICONS.addOption()));
     }
-    if (!RR.fixed(n)) {
-      if (n.min === 1 && n.max === 1) items.push(item("Make optional", "it can be left out", () => change(() => Object.assign(n, { min: 0, max: 1 })), "rr-ctx-optional"),
-        item("Repeat it", "once or more", () => change(() => Object.assign(n, { min: 1, max: null })), "rr-ctx-repeat"));
-      else items.push(item("Just once", "not optional, not repeated", () => change(() => { Object.assign(n, { min: 1, max: 1 }); delete n.lazy; }), "rr-ctx-once"));
+    if (n.type === "group" && !n.look) {
+      items.push(item(n.name ? "Rename" : "Name it", n.name ? `saved as ${n.name}` : "save what it matches under a name",
+        () => openNameMenu(n, anchorFor()), "rr-ctx-name", false, ICONS.name()));
     }
-    items.push(n.type === "group" ? item("Ungroup", "its pieces back in line", ungroup, "rr-ctx-ungroup") : item("Put in a group", "", groupSelection, "rr-ctx-group"),
-      item(n.note ? "Edit the comment" : "Add a comment", "shown over the piece", () => { const t = els.editor.querySelector("#rr-note"); if (t) t.focus(); }, "rr-ctx-comment"),
-      item("Copy as regex", RR.nodeRegex(n) || "(nothing)", () => copyText(RR.nodeRegex(n)), "rr-ctx-copy"),
-      item("Delete", "", removeSelected, "rr-ctx-delete"));
+    if (n.type === "chars") {
+      // how many characters: picking one selects the piece, so its − / + show under it in the diagram
+      const kind = repeatKind(n), now = `now ${repeatLabel(n.min, n.max).replace(/ times?$/, "")}: use − / + under it`;
+      const count = (k, label, words, icon) => item(label, kind === k ? now : words, () => { setRepeatKind(n, k); select(n.id); },
+        `rr-ctx-times-${k}`, kind === k, icon);
+      items.push(count("exactly", "Exactly …", "a set number of characters, e.g. 4", ICONS.times("4")),
+        count("between", "Between … and …", "from one number to another, e.g. 2 to 5", ICONS.times("2–5")),
+        count("atleast", "At least …", "that many or more, e.g. 3 or more", ICONS.times("3+")));
+      const opt = charsOptional(n);
+      items.push(item(opt ? "Not optional" : "Make optional", opt ? "it must be there" : "none, or as many as set",
+        () => setCharsOptional(n, !opt), "rr-ctx-optional", false, opt ? ICONS.once() : ICONS.optional()));
+    } else if (!RR.fixed(n)) {
+      if (n.min === 1 && n.max === 1) items.push(item("Make optional", "it can be left out", () => change(() => Object.assign(n, { min: 0, max: 1 })), "rr-ctx-optional", false, ICONS.optional()),
+        item("Repeat it", "once or more", () => change(() => Object.assign(n, { min: 1, max: null })), "rr-ctx-repeat", false, ICONS.repeat()));
+      else items.push(item("Just once", "not optional, not repeated", () => change(() => { Object.assign(n, { min: 1, max: 1 }); delete n.lazy; }), "rr-ctx-once", false, ICONS.once()));
+    }
+    items.push(n.type === "group" ? item("Ungroup", "its pieces back in line", ungroup, "rr-ctx-ungroup", false, ICONS.ungroup())
+      : item("Put in a group", "", groupSelection, "rr-ctx-group", false, ICONS.group()),
+      item(n.note ? "Edit the comment" : "Add a comment", "shown over the piece", () => { const t = els.editor.querySelector("#rr-note"); if (t) t.focus(); }, "rr-ctx-comment", false, ICONS.note()),
+      item("Copy as regex", RR.nodeRegex(n) || "(nothing)", () => copyText(RR.nodeRegex(n)), "rr-ctx-copy", false, ICONS.copy()),
+      item("Delete", "", removeSelected, "rr-ctx-delete", false, ICONS.del(false)));
     showMenu(h("div", { class: "rr-menu", role: "menu", "data-testid": "rr-context-menu" }, h("div", { class: "rr-menu-title" }, titles[n.type]), ...items), anchorFor(), rect);
   }
 
   async function copyText(t) { try { await navigator.clipboard.writeText(t); } catch (_) { /* no clipboard here */ } }
+
+  /** The plain optional group holding only this piece ((?:[a-z]{4})?), if it is in one. */
+  function optionalShell(n) {
+    let shell = null;
+    RR.walk(pattern.items, (g) => { if (g.type === "group" && g.items.length === 1 && g.items[0] === n) shell = g; });
+    return shell && shell.min === 0 && shell.max === 1 && !shell.look && !shell.name && !shell.capture && !shell.note && !shell.lazy ? shell : null;
+  }
+
+  /** Can a Characters piece be left out: as a whole (in an optional group) or because it takes 0 characters. */
+  const charsOptional = (n) => !!optionalShell(n) || n.min === 0;
+
+  /** Make a Characters piece optional as a whole ([a-z]{4} -> (?:[a-z]{4})?: none, or all four), or not. */
+  function setCharsOptional(n, on) {
+    if (on === charsOptional(n)) return;
+    const shell = optionalShell(n);
+    if (on) {
+      const where = RR.find(pattern.items, n.id);
+      if (!where) return;
+      change(() => where.list.splice(where.index, 1, RR.make("group", { items: [n], min: 0, max: 1 })));
+    } else if (shell) {
+      const where = RR.find(pattern.items, shell.id);
+      if (!where) return;
+      change(() => where.list.splice(where.index, 1, n));
+    } else change(() => { n.min = 1; if (n.max !== null && n.max < 1) n.max = 1; });
+    select(n.id);
+  }
+
+  /** A small popup to name a group (save what it matches), from its "name" button or the right-click menu. */
+  function openNameMenu(n, anchor, rect) {
+    closeMenu();
+    const box = h("input", { type: "text", value: n.name || "", spellcheck: false, autocomplete: "off", placeholder: "e.g. tenant_name",
+      "data-testid": "rr-name-input", "aria-label": "Group name" });
+    const bad = h("small", { class: "rr-name-error", "data-testid": "rr-name-error", hidden: true }, "Letters, digits and _ only, not starting with a digit.");
+    const save = () => {
+      const v = box.value.trim();
+      if (!RR.validName(v)) { box.classList.add("rr-invalid"); bad.hidden = false; box.focus(); return; }
+      closeMenu();
+      if ((n.name || "") !== v) change(() => { if (v) n.name = v; else delete n.name; });
+      select(n.id);
+    };
+    box.addEventListener("input", () => { const ok = RR.validName(box.value.trim()); box.classList.toggle("rr-invalid", !ok); bad.hidden = ok; });
+    box.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); save(); }
+      else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeMenu(); }
+    });
+    const menu = h("div", { class: "rr-menu rr-name-menu", role: "dialog", "aria-label": "Name this group", "data-testid": "rr-name-menu" },
+      h("div", { class: "rr-menu-title" }, n.name ? "Rename this group" : "Name this group"),
+      box, bad,
+      h("small", { class: "rr-name-hint" }, "What the group matches is saved under this name: (?<name>…). In AzureAnon it is the category the match is added to."),
+      h("div", { class: "rr-row" },
+        h("button", { type: "button", class: "rr-small", "data-testid": "rr-name-save", onclick: save }, "Save"),
+        n.name ? h("button", { type: "button", class: "rr-small", "data-testid": "rr-name-remove",
+          onclick: () => { closeMenu(); change(() => { delete n.name; }); select(n.id); } }, "Remove the name") : null,
+        h("button", { type: "button", class: "rr-small", onclick: () => closeMenu() }, "Cancel")));
+    showMenu(menu, anchor, rect);
+    box.focus();
+    box.select();
+  }
 
   /** The "edit ▾" menu of a one of. */
   function openChoiceMenu(n, anchor) {
@@ -1339,6 +1503,19 @@
     ["once", "once"], ["optional", "optional (can be left out)"], ["exactly", "exactly …"], ["between", "between … and …"],
     ["atleast", "at least …"], ["any", "any number, or none"]];
 
+  /** Change how a piece repeats to another kind (REPEATS), keeping its numbers where they still fit. */
+  function setRepeatKind(n, k) {
+    change(() => {
+      if (k === "once") Object.assign(n, { min: 1, max: 1 });
+      if (k === "optional") Object.assign(n, { min: 0, max: 1 });
+      if (k === "any") Object.assign(n, { min: 0, max: null });
+      if (k === "exactly") { const v = n.max !== null && n.max > 1 ? n.max : 4; Object.assign(n, { min: v, max: v }); }
+      if (k === "between") Object.assign(n, { min: Math.max(1, n.min), max: Math.max(n.min + 2, 3) });
+      if (k === "atleast") Object.assign(n, { min: Math.max(1, n.min), max: null });
+      if (n.min === n.max) delete n.lazy;
+    });
+  }
+
   function repeatKind(n) {
     if (n.min === 1 && n.max === 1) return "once";
     if (n.min === 0 && n.max === 1) return "optional";
@@ -1355,15 +1532,7 @@
   function repeatEditor(n) {
     const kind = repeatKind(n);
     const sel = h("select", { "data-testid": "rr-repeat-kind", onchange: (e) => {
-      const k = e.target.value;
-      change(() => {
-        if (k === "once") Object.assign(n, { min: 1, max: 1 });
-        if (k === "optional") Object.assign(n, { min: 0, max: 1 });
-        if (k === "any") Object.assign(n, { min: 0, max: null });
-        if (k === "exactly") { const v = n.max !== null && n.max > 1 ? n.max : 4; Object.assign(n, { min: v, max: v }); }
-        if (k === "between") Object.assign(n, { min: Math.max(1, n.min), max: Math.max(n.min + 2, 3) });
-        if (k === "atleast") Object.assign(n, { min: Math.max(1, n.min), max: null });
-      });
+      setRepeatKind(n, e.target.value);
       openEditor();
     } }, REPEATS.map(([v, l]) => h("option", { value: v, selected: v === kind }, l)));
     const fields = [];
@@ -1435,7 +1604,11 @@
           "data-testid": "rr-extra", placeholder: "e.g. -_.", oninput: (e) => change(() => { n.extra = e.target.value; }, `extra-${n.id}`) })),
         h("label", { class: "rr-check" }, h("input", { type: "checkbox", checked: !!n.not, "data-testid": "rr-not",
           onchange: (e) => change(() => { n.not = e.target.checked; }) }), "anything except these"),
-        h("small", {}, n.not ? "Each position is any character that is not one of these." : "Each position is one of these characters.")));
+        h("small", {}, n.not ? "Each position is any character that is not one of these." : "Each position is one of these characters.")),
+        h("div", { class: "rr-field" }, h("label", {}, "Optional"), h("label", { class: "rr-check" }, h("input", { type: "checkbox", checked: charsOptional(n), "data-testid": "rr-chars-optional",
+          onchange: (e) => setCharsOptional(n, e.target.checked) }), "it can be left out"),
+        h("small", {}, optionalShell(n) ? `None, or ${repeatLabel(n.min, n.max).replace(/ times?$/, "")} of them.`
+          : n.min === 0 ? "It can take no characters at all." : "Tick to let the whole run be left out (none, or as many as set below).")));
     } else if (n.type === "raw") {
       body.push(h("div", { class: "rr-field" }, h("label", { for: "rr-raw" }, "Regex, kept as written"),
         h("input", { id: "rr-raw", type: "text", value: n.re, spellcheck: false, autocomplete: "off", class: "rr-mono-input", "data-testid": "rr-raw",
@@ -1683,7 +1856,7 @@
       can be. Standalone SVG text for each page: no buttons, the styles written on each element. */
   function exportSvg(maxWidth, pageH) {
     const { svg, width, height, lay } = drawDiagram(maxWidth, 1);
-    svg.querySelectorAll(".rr-plus, .rr-add-option, .rr-remove-option, .rr-choice-edit, .rr-covered, .rr-ghost").forEach((e) => e.remove()); // the editing controls
+    svg.querySelectorAll(".rr-plus, .rr-add-option, .rr-remove-option, .rr-choice-edit, .rr-covered, .rr-ghost, .rr-repeat-steps").forEach((e) => e.remove()); // the editing controls
     // the page's styles, written on each element (a file has no style sheet): drawn in a hidden canvas to read them
     const host = h("div", { class: "rr-canvas", style: "position:fixed;left:-99999px;top:0;visibility:hidden" });
     host.append(svg); document.body.append(host);

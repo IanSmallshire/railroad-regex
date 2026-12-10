@@ -123,8 +123,19 @@ match highlights it in the diagram.
   Group, merge and delete are in the bottom row of the pane, drawn as before ↓ after.
 - **Right-click** a piece or a frame (or press the menu key on it) for a menu of what can be done with it: convert
   or split it, make it optional, repeat it or set it to once, group or ungroup it, add a comment, copy it as regex,
-  or delete it. For a one of, it also offers pulling out the common start/end, removing covered options and adding an option. Right-click inside a
-  Shift+click run to group, merge or delete the whole run.
+  or delete it. For a group, it offers naming it. For a one of, it also offers pulling out the common start/end, removing covered options and adding an option. Right-click inside a
+  Shift+click run to group, merge or delete the whole run. Each item shows a small example of what it does, as
+  before → after.
+- **Name a group** with the **name** button at the top right of its frame (or **Name it** on its right-click menu):
+  type a name and press Enter, and what the group matches is saved under it, `(?<name>…)`. The button then reads
+  **rename**, and the popup can also remove the name.
+- **How many times:** click the "4 times" under a repeated piece to pick it. Its numbers then get **−** and **+**
+  buttons in the diagram (`1 to 3 times` has a pair for each end), so you can step the count without the pane.
+  Quick clicks are one undo step.
+- **Optional characters:** a Characters piece has an **Optional** tick box in the Selected piece pane, and
+  **Make optional** on its right-click menu. `[a-z]{4}` becomes `(?:[a-z]{4})?`: none, or all four.
+  Its right-click menu also sets how many characters: **Exactly …**, **Between … and …** or **At least …**; the piece
+  is then picked, so you can step the numbers with − / + in the diagram.
 - **Text pieces** can be:
   - split at the cursor;
   - split into parts, so `loc-01` becomes `loc`, `-`, `01`;

@@ -352,3 +352,40 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
 .rr-mini-track { display: inline-block; width: 2.4rem; height: 0; border-top: 2px solid var(--muted); margin: 0.45rem 0; }
 .rr-icon-btn.rr-danger .rr-icon-caption { color: var(--danger); }
 .rr-mini-sel { box-shadow: 0 0 0 1.5px var(--accent); font-weight: 700; }
+/* a group's "name" button (top right of its frame) */
+.rr-group-name-btn rect { stroke: var(--group); }
+.rr-group-name-btn text { fill: var(--group); }
+.rr-group-name-btn:hover rect, .rr-group-name-btn:focus rect { fill: color-mix(in srgb, var(--group) 18%, var(--panel)); }
+.rr-name-menu { width: 20rem; }
+.rr-name-menu input { font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; padding: 0.3rem 0.4rem; }
+.rr-name-menu small { color: var(--muted); font-size: 0.75rem; }
+.rr-name-menu .rr-name-error { color: var(--danger); }
+.rr-name-menu .rr-row { gap: 0.4rem; justify-content: flex-end; }
+.rr-name-menu .rr-row button { border: 1px solid var(--border); }
+/* small examples in menus */
+.rr-menu-icon { flex: 0 0 auto; display: flex; justify-content: flex-end; margin-left: auto; }
+.rr-menu-icon .rr-mini { font-size: 11px; padding: 1px 4px; }
+.rr-menu-icon .rr-mini-arrow { font-size: 14px; margin: 0 2px; }
+.rr-menu button[disabled] .rr-menu-icon { opacity: 0.6; }
+.rr-mini-choice { display: inline-flex; flex-direction: column; gap: 1px; padding: 1px 2px; border: 1.5px solid var(--choice); border-radius: 4px; }
+.rr-mini-named { position: relative; padding-top: 2px; }
+.rr-mini-tag { font: 600 8px system-ui, sans-serif; color: var(--group); align-self: flex-start; }
+.rr-mini-note { font: italic 10px system-ui, sans-serif; color: var(--muted); }
+.rr-mini-code { font: 10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--muted); border: 1px solid var(--border); border-radius: 3px; padding: 1px 3px; }
+.rr-mini-bang { display: inline-grid; place-items: center; width: 13px; height: 13px; border-radius: 50%; background: var(--any); color: #fff; font: 700 10px system-ui, sans-serif; }
+.rr-mini-plus { font: 600 11px system-ui, sans-serif; color: var(--choice); text-align: center; line-height: 1; }
+/* how many times: click it to pick the piece; − / + step it once picked */
+.rr-repeat-pick { cursor: pointer; }
+.rr-repeat-pick:hover text { fill: var(--fg); text-decoration: underline; }
+.rr-step { cursor: pointer; }
+.rr-step circle { fill: var(--panel); stroke: var(--choice); stroke-width: 1.2; }
+.rr-step text { fill: var(--fg); font: 600 11px system-ui, sans-serif; text-anchor: middle; }
+.rr-step:hover circle, .rr-step:focus circle { fill: color-mix(in srgb, var(--choice) 22%, var(--panel)); }
+.rr-step-off { cursor: default; opacity: 0.35; }
+.rr-step-value { fill: var(--fg); font-weight: 700; }
+.rr-minimap .rr-repeat-steps { display: none; }
+/* the "optional" example: the bypass line over the piece, "?" where its label goes */
+.rr-mini-opt { display: inline-flex; flex-direction: column; align-items: center; margin: 0 4px; }
+.rr-mini-opt-q { font: 700 10px/1 system-ui, sans-serif; color: var(--muted); }
+.rr-mini-opt-line { align-self: stretch; height: 5px; margin: 1px -5px 1px; border: 1.5px solid var(--muted); border-bottom: none; border-radius: 5px 5px 0 0; }
+.rr-mini-count { font: 700 10px system-ui, sans-serif; color: var(--fg); margin-left: 1px; }
