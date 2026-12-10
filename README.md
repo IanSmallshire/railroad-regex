@@ -72,7 +72,7 @@ The track runs left to right from **start** to **end**. A value matches if you c
 | Drawn as | Meaning |
 | --- | --- |
 | Blue rounded box | Text, matched exactly |
-| Green box | Characters: a set such as a–z, 0–9, or extra characters |
+| Box: green, blue, or teal | Characters: green for letters, blue for digits, teal (between the two) for both |
 | Dashed red box | Any character except those listed |
 | Purple "one of" frame | Choose one of the options, each on its own track |
 | Teal "group" frame | Pieces treated as one; "saved as *name*" when it captures |
@@ -123,6 +123,13 @@ match highlights it in the diagram.
   - split at the cursor;
   - split into parts, so `loc-01` becomes `loc`, `-`, `01`;
   - turned into **Characters** of the same kinds and length, so `Ab-12` becomes `[a-zA-Z0-9-]{5}`.
+- **One of:** the **edit ▾** button at the top right of its frame opens a menu: convert to characters, add an
+  option or "nothing", put it in a group, select it, or delete it. **Convert to characters** is also in the Selected
+  piece pane. The characters are the kinds in its options, and the length runs from its shortest option to its
+  longest, so `(?:6|65|7)` becomes `[0-9]{1,2}`.
+- **Merge into characters:** Shift+click to select adjacent pieces, then press **Merge into characters**. Their
+  kinds are combined and their lengths added, so `[a-z]{2}[0-9]{2}` becomes `[a-z0-9]{4}`. This works for text,
+  characters, and plain groups or one ofs made of those.
 - **Groups:**
   - Shift+click a second piece to select the run between them, then press **Group them**;
   - or use **Put in a group** on a single piece;

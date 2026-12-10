@@ -204,7 +204,8 @@
       w, up: BOX_H / 2, down: BOX_H / 2,
       render(L, x, y) {
         const broken = n.type === "ref" && !RR.refTarget(pattern, n);
-        const cls = `rr-node rr-${n.type}${n.not ? " rr-not" : ""}${isSelected(n.id) ? " rr-selected" : ""}${n.type === "text" && !n.text ? " rr-empty" : ""}${broken ? " rr-broken" : ""}`;
+        const kind = n.type !== "chars" || n.not ? "" : (n.lower || n.upper) && n.digits ? " rr-chars-mixed" : n.digits ? " rr-chars-digits" : n.lower || n.upper ? " rr-chars-letters" : "";
+        const cls = `rr-node rr-${n.type}${kind}${n.not ? " rr-not" : ""}${isSelected(n.id) ? " rr-selected" : ""}${n.type === "text" && !n.text ? " rr-empty" : ""}${broken ? " rr-broken" : ""}`;
         if (n.type === "ref") L.refs.push({ n, x, y, w });
         const g = s("g", { class: cls, "data-id": n.id, "data-testid": "rr-node", "data-type": n.type, role: "button", tabindex: "0",
           onclick: (e) => { e.stopPropagation(); select(n.id, e.shiftKey); },
@@ -293,7 +294,8 @@
     const branches = n.options.map((o) => (o.length ? layoutSeq(o, branchRoom) : layoutEmptyOption(n, o)));
     const addW = textWidth("+ option", SANS) + PAD * 2;
     const add = { w: addW, up: 10, down: 10 };
-    const W = Math.max(addW, ...branches.map((b) => b.w + (b.empty ? 0 : XW))); // filled branches get a red × at their end
+    const editW = 40, tabW = textWidth("one of ▾", "600 11px system-ui, sans-serif") + 8;
+    const W = Math.max(addW, tabW + editW + 12 - 2 * ARC, ...branches.map((b) => b.w + (b.empty ? 0 : XW))); // filled branches get a red × at their end
     const offsets = [0];
     for (let i = 1; i < branches.length; i++) offsets.push(offsets[i - 1] + branches[i - 1].down + VGAP + branches[i].up);
     const last = branches[branches.length - 1];
@@ -311,6 +313,12 @@
         s("rect", { x: x + ARC - 4, y: y - up + 2, width: w - 2 * ARC + 8, height: up + down - 2, rx: 8, class: "rr-choice-frame" }),
         s("text", { x: x + ARC + 4, y: y - up + 13, class: "rr-choice-tab" }, "one of ▾"));
         L.frames.append(frame);
+        // top right: "edit ▾", a menu of what can be done with the whole choice
+        const ex = x + w - ARC + 4 - editW - 4, ey = y - up + 4;
+        const open = (e) => { e.stopPropagation(); openChoiceMenu(n, e.currentTarget); };
+        L.plus.append(s("g", { class: "rr-choice-edit", role: "button", tabindex: "0", "aria-label": "Edit this one of", "data-testid": "rr-choice-edit",
+          onclick: open, onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(e); } } },
+        s("rect", { x: ex, y: ey, width: editW, height: 14, rx: 7 }), s("text", { x: ex + editW / 2, y: ey + 10.5 }, "edit ▾")));
         const right = x + w;
         branches.forEach((b, i) => {
           const yi = y + offsets[i];
@@ -959,6 +967,45 @@
       : "Type some text to split it or turn it into characters.";
   }
 
+  /** What Convert / Merge into characters would give, in words, or why it cannot. */
+  function charsHint(nodes, verb) {
+    const c = RR.toChars(nodes);
+    return c ? `${verb} ${RR.toRegexBody([c])}: ${RR.describeNode(c)}.`
+      : "Only text, characters, and plain groups or one ofs of those can become characters (not checks, captures, “not” characters or any character).";
+  }
+
+  /** Replace `count` pieces of `list` from `index` with the one Characters piece they could be. */
+  function toChars(list, index, count) {
+    const c = RR.toChars(list.slice(index, index + count));
+    if (!c) return;
+    change(() => list.splice(index, count, c));
+    select(c.id);
+  }
+
+  /** The "edit ▾" menu of a one of. */
+  function openChoiceMenu(n, anchor) {
+    closeMenu();
+    const where = () => RR.find(pattern.items, n.id);
+    const item = (label, words, act, testid, disabled) => h("button", { type: "button", role: "menuitem", "data-testid": testid, disabled: !!disabled,
+      onclick: () => { closeMenu(); act(); } }, h("span", { class: "rr-menu-words" }, h("strong", {}, label), h("span", {}, words)));
+    const c = RR.toChars([n]);
+    const menu = h("div", { class: "rr-menu rr-choice-menu", role: "menu", "data-testid": "rr-choice-menu" },
+      h("div", { class: "rr-menu-title" }, "One of"),
+      item("Convert to characters", c ? `${RR.toRegexBody([c])}: ${RR.describeNode(c)}` : charsHint([n], ""),
+        () => { const w = where(); if (w) toChars(w.list, w.index, 1); }, "rr-choice-menu-chars", !c),
+      item("Add an option", "another branch, starting with a piece you pick", () => addOption(n, anchor), "rr-choice-menu-add"),
+      item("Add “nothing”", "so the whole one of can be left out", () => { change(() => n.options.push([])); select(n.id); }, "rr-choice-menu-nothing"),
+      item("Put in a group", "to repeat it or name it with pieces around it", () => { select(n.id); groupSelection(); }, "rr-choice-menu-group"),
+      item("Select it", "to change it in the Selected piece pane", () => select(n.id), "rr-choice-menu-select"),
+      item("Delete", "the whole one of", () => { const w = where(); if (w) { change(() => w.list.splice(w.index, 1)); select(null); } }, "rr-choice-menu-delete"));
+    document.body.append(menu);
+    position(menu, anchor.getBoundingClientRect());
+    const first = menu.querySelector("button:not([disabled])");
+    if (first) first.focus();
+    els.menu = menu;
+    els.menuAnchor = anchor;
+  }
+
   function textToChars(n) {
     const where = RR.find(pattern.items, n.id);
     if (!where) return;
@@ -1145,9 +1192,12 @@
           h("button", { type: "button", class: "rr-close", title: "Deselect (Esc)", onclick: () => select(null) }, "×")),
         h("div", { class: "rr-editor-body" },
           h("p", { class: "rr-hint" }, "Group them to make them optional or repeat them together. Shift+click another piece to change the run."),
+          h("p", { class: "rr-hint", "data-testid": "rr-merge-hint" }, charsHint(r.nodes, "Merge into characters:")),
           h("div", { class: "rr-field" }, h("label", {}, "As regex"), h("code", { class: "rr-frag" }, RR.toRegexBody(r.nodes) || "(nothing)"))),
         h("div", { class: "rr-row rr-actions" },
           h("button", { type: "button", class: "rr-small", "data-testid": "rr-group-them", onclick: groupSelection }, "Group them"),
+          h("button", { type: "button", class: "rr-small", "data-testid": "rr-merge-chars", disabled: !RR.charsSpan(r.nodes),
+            title: charsHint(r.nodes, "Merge them into"), onclick: () => toChars(r.list, r.index, r.count) }, "Merge into characters"),
           h("span", { class: "rr-spacer" }),
           h("button", { type: "button", class: "rr-small rr-danger", "data-testid": "rr-delete", onclick: removeRange }, "Delete them")));
       return;
@@ -1238,7 +1288,10 @@
           h("button", { type: "button", class: "rr-small", onclick: (e) => addOption(n, e.currentTarget) }, "+ Add option"),
           h("button", { type: "button", class: "rr-small", title: "An empty option means the whole choice can be left out",
             onclick: () => { change(() => n.options.push([])); openEditor(false); } }, "+ Add “nothing”")),
-        h("small", {}, "Edit an option in the diagram: click its pieces, or its + to add more.")));
+        h("small", {}, "Edit an option in the diagram: click its pieces, or its + to add more."),
+        h("div", { class: "rr-row" }, h("button", { type: "button", class: "rr-small", "data-testid": "rr-choice-to-chars", disabled: !RR.charsSpan([n]),
+          onclick: () => toChars(at.list, at.index, 1) }, "Convert to characters")),
+        h("small", { "data-testid": "rr-choice-to-chars-hint" }, charsHint([n], "Convert to"))));
     }
     if (!RR.fixed(n)) body.push(repeatEditor(n));
     body.push(h("div", { class: "rr-field" }, h("label", { for: "rr-note" }, "Comment"),
@@ -1426,7 +1479,7 @@
       can be. Standalone SVG text for each page: no buttons, the styles written on each element. */
   function exportSvg(maxWidth, pageH) {
     const { svg, width, height, lay } = drawDiagram(maxWidth, 1);
-    svg.querySelectorAll(".rr-plus, .rr-add-option, .rr-remove-option, .rr-ghost").forEach((e) => e.remove()); // the editing controls
+    svg.querySelectorAll(".rr-plus, .rr-add-option, .rr-remove-option, .rr-choice-edit, .rr-ghost").forEach((e) => e.remove()); // the editing controls
     // the page's styles, written on each element (a file has no style sheet): drawn in a hidden canvas to read them
     const host = h("div", { class: "rr-canvas", style: "position:fixed;left:-99999px;top:0;visibility:hidden" });
     host.append(svg); document.body.append(host);

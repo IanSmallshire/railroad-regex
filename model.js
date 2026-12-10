@@ -545,6 +545,52 @@
     return c;
   };
 
+  /** What a run of pieces could be as one Characters piece: { set: {lower, upper, digits, extra}, min, max } (max null:
+      no limit), or null when a piece cannot be (a check, a capture, "not" characters, any character …). Text counts
+      its letters; a "one of" takes the fewest and most of its options; repeats multiply. */
+  RR.charsSpan = function (nodes) {
+    const set = { lower: false, upper: false, digits: false, extra: "" };
+    const add = (o) => { set.lower ||= o.lower; set.upper ||= o.upper; set.digits ||= o.digits;
+      for (const c of o.extra || "") if (!set.extra.includes(c)) set.extra += c; };
+    const times = (a, n) => ({ min: a.min * n.min, max: a.max === null || n.max === null ? null : a.max * n.max });
+    function seq(items) {
+      let min = 0, max = 0;
+      for (const n of items) {
+        const r = one(n);
+        if (!r) return null;
+        min += r.min; max = max === null || r.max === null ? null : max + r.max;
+      }
+      return { min, max };
+    }
+    function one(n) {
+      if (n.type === "text") {
+        add({ lower: /[a-z]/.test(n.text), upper: /[A-Z]/.test(n.text), digits: /[0-9]/.test(n.text), extra: n.text.replace(/[A-Za-z0-9]/g, "") });
+        return times({ min: n.text.length, max: n.text.length }, n);
+      }
+      if (n.type === "chars") { if (n.not) return null; add(n); return { min: n.min, max: n.max }; }
+      if (n.type === "group") { if (n.look || n.name || n.capture) return null; const r = seq(n.items); return r && times(r, n); }
+      if (n.type === "choice") {
+        const rs = n.options.map(seq);
+        if (!rs.length || rs.some((r) => !r)) return null;
+        return times({ min: Math.min(...rs.map((r) => r.min)), max: rs.some((r) => r.max === null) ? null : Math.max(...rs.map((r) => r.max)) }, n);
+      }
+      return null;
+    }
+    const r = seq(nodes);
+    if (!r || (!set.lower && !set.upper && !set.digits && !set.extra) || r.max === 0) return null;
+    return { set, min: r.min, max: r.max };
+  };
+
+  /** The Characters piece a run of pieces becomes (see charsSpan), their comments kept; null if it cannot. */
+  RR.toChars = function (nodes) {
+    const r = RR.charsSpan(nodes);
+    if (!r) return null;
+    const c = RR.make("chars", Object.assign({}, r.set, { min: r.min, max: r.max }));
+    const notes = nodes.map((n) => n.note).filter(Boolean);
+    if (notes.length) c.note = notes.join("; ");
+    return c;
+  };
+
   /** Where a text changes between letters, digits and other characters: "loc-abc01" -> [3, 4, 7]. */
   RR.textBreaks = function (text) {
     const out = [];

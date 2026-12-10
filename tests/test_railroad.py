@@ -1386,3 +1386,69 @@ def test_dist_works_on_its_own(page):
     expect(page.get_by_test_id("rr-diagram")).to_be_visible()
     assert not errors
     assert page.locator('link[rel=stylesheet], script[src]').count() == 0
+
+
+# --- characters: colours by kind, convert a one of, merge a run ------------------------------------------------
+
+@pytest.mark.parametrize("source, whole, choice", [
+    (r"[a-z]{1,2}(?:6|65|7)[a-z]{1,2}", "[a-z0-9]{3,6}", "[0-9]{1,2}"),
+    (r"[a-z]{2}[0-9]{2}", "[a-z0-9]{4}", None),
+    (r"(?:ab|cd)", "[a-z]{2}", "[a-z]{2}"),
+    (r"(?:a|)x+", "[a-z]+", "[a-z]?"),
+    (r"(?:AB|c-1){2}", "[a-zA-Z0-9-]{4,6}", "[a-zA-Z0-9-]{4,6}"),
+    (r"(?<n>a)b", None, None),
+    (r"[^a]b", None, None),
+    (r"(?=a)b", None, None),
+])
+def test_what_pieces_become_as_characters(rr, source, whole, choice):
+    got = call(rr, """(() => { const p = RR.parse(args[0]).pattern, c = RR.toChars(p.items), o = p.items.find((n) => n.type === "choice");
+        return [c && RR.toRegexBody([c]), o ? RR.toRegexBody([RR.toChars([o])]) : null]; })()""", source)
+    assert got == [whole, choice]
+
+
+def test_characters_are_coloured_by_kind(rr):
+    decode(rr, r"[a-z][0-9][a-z0-9][A-Z]x[^a]")
+    kinds = rr.get_by_test_id("rr-node").evaluate_all("ns => ns.map(n => [...n.classList].find(c => c.startsWith('rr-chars-')) || '')")
+    assert kinds == ["rr-chars-letters", "rr-chars-digits", "rr-chars-mixed", "rr-chars-letters", "", ""]
+    colours = rr.get_by_test_id("rr-node").evaluate_all("ns => ns.slice(0, 3).map(n => getComputedStyle(n.querySelector('rect')).stroke)")
+    assert len(set(colours)) == 3
+
+
+def test_a_one_of_converts_to_characters_from_its_edit_menu(rr):
+    decode(rr, r"[a-z]{1,2}(?:6|65|7)[a-z]{1,2}")
+    rr.get_by_test_id("rr-choice-edit").click()
+    menu = rr.get_by_test_id("rr-choice-menu")
+    expect(menu).to_contain_text("[0-9]{1,2}")
+    rr.get_by_test_id("rr-choice-menu-chars").click()
+    expect(rr.get_by_test_id("rr-regex")).to_have_text("[a-z]{1,2}[0-9]{1,2}[a-z]{1,2}")
+    expect(rr.get_by_test_id("rr-choice")).to_have_count(0)
+    rr.locator("#rr-undo").click()
+    expect(rr.get_by_test_id("rr-choice")).to_have_count(1)
+
+
+def test_a_one_of_converts_to_characters_from_the_piece_pane(rr):
+    decode(rr, r"x(?:ab|cd)y")
+    rr.get_by_test_id("rr-choice").locator("text").first.click()
+    expect(rr.get_by_test_id("rr-choice-to-chars-hint")).to_contain_text("[a-z]{2}")
+    rr.get_by_test_id("rr-choice-to-chars").click()
+    expect(rr.get_by_test_id("rr-regex")).to_have_text("x[a-z]{2}y")
+
+
+def test_a_one_of_that_cannot_be_characters_says_why(rr):
+    decode(rr, r"(?:ab|[^c])")
+    rr.get_by_test_id("rr-choice-edit").click()
+    expect(rr.get_by_test_id("rr-choice-menu-chars")).to_be_disabled()
+
+
+def test_adjacent_pieces_merge_into_characters(rr):
+    decode(rr, r"[a-z]{2}[0-9]{2}x")
+    node(rr, "a–z").click()
+    node(rr, "0–9").click(modifiers=["Shift"])
+    expect(rr.get_by_test_id("rr-merge-hint")).to_contain_text("[a-z0-9]{4}")
+    rr.get_by_test_id("rr-merge-chars").click()
+    expect(rr.get_by_test_id("rr-regex")).to_have_text("[a-z0-9]{4}x")
+
+
+def test_the_edit_button_is_not_exported(rr):
+    decode(rr, r"(?:ab|cd)")
+    assert all("edit ▾" not in p for p in rr.evaluate("RR.ui.exportSvg(1000, 0)")["pages"])

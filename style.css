@@ -1,7 +1,7 @@
 :root {
   --bg: #1e1f22; --panel: #2b2d30; --raised: #393b40; --fg: #dfe1e5; --muted: #9da0a8; --border: #43454a;
   --track: #8c8f96; --ghost: #5a5d63; --accent: #3574f0;
-  --text: #3574f0; --chars: #3fb950; --any: #d29922; --choice: #a371f7; --group: #2aacb8; --danger: #e5534b; --look: #db6d28; --raw: #8b949e; --link: #db61a2; --comment: #8fb573;
+  --text: #3574f0; --chars: #3fb950; --letters: #3fb950; --digits: #2f9bd6; --alnum: #36aa94; --any: #d29922; --choice: #a371f7; --group: #2aacb8; --danger: #e5534b; --look: #db6d28; --raw: #8b949e; --link: #db61a2; --comment: #8fb573;
   --fill: 0.16;
   --piece-h: 34rem; /* the selected-piece pane: as tall as its tallest content (a named group, measured: 405px) */
   color-scheme: dark;
@@ -311,3 +311,14 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
 .rr-svg-form { display: flex; flex-direction: column; gap: 0.5rem; }
 .rr-svg-form input[type=number] { width: 6rem; }
 .rr-svg-summary { margin: 0.2rem 0; font-weight: 600; }
+
+/* characters: letters, digits, and both (the colour between) */
+.rr-chars-letters rect { stroke: var(--letters); fill: color-mix(in srgb, var(--letters) calc(var(--fill) * 100%), var(--panel)); }
+.rr-chars-digits rect { stroke: var(--digits); fill: color-mix(in srgb, var(--digits) calc(var(--fill) * 100%), var(--panel)); }
+.rr-chars-mixed rect { stroke: var(--alnum); fill: color-mix(in srgb, var(--alnum) calc(var(--fill) * 100%), var(--panel)); }
+/* the "edit ▾" button of a one of */
+.rr-choice-edit { cursor: pointer; }
+.rr-choice-edit rect { fill: var(--panel); stroke: var(--choice); stroke-width: 1; }
+.rr-choice-edit text { fill: var(--choice); font-size: 10px; font-weight: 600; text-anchor: middle; }
+.rr-choice-edit:hover rect, .rr-choice-edit:focus rect { fill: color-mix(in srgb, var(--choice) 18%, var(--panel)); }
+.rr-menu button[disabled] { opacity: 0.55; cursor: default; }
