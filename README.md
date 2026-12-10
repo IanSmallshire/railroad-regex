@@ -66,8 +66,7 @@ and a long diagram scrolls without moving the left column. On a narrow screen it
   **Text** (exact letters), **One of…** (choose between options; each option is its own little track, and the
   grey **+ option** branch adds another), **Characters** (a–z, A–Z, 0–9 and/or extra characters) or **Any character**;
   below a line, **Check…** (what must or must not come next or just before, matching no characters), **Start / end**
-  (`^`, `$`, a word boundary `\b` or `\B`) and, once a group is saved or captured, **Same text again** (`\1`,
-  `\k<name>`).
+  (`^`, `$`, a word boundary `\b` or `\B`) and, once there is a group, **Same text again** (`\1`, `\k<name>`).
 - **Same text again** is drawn as a pink dotted box ("same as group 1"), and a dotted line runs from it back to its
   group, which gets the same dotted pink frame and "group 1 (captured)" tab. Naming the group turns `\1` into
   `\k<name>`.
@@ -82,10 +81,15 @@ and a long diagram scrolls without moving the left column. On a narrow screen it
   bypass line over them and repeated ones a loop under them.
 - Beside the diagram: the regex (whole value or anywhere; an optional capture name, which in AzureAnon would be the
   category) and the pattern in words; under them, random examples it matches and a box to try your own values.
-- **Capture groups in the examples**: when the pattern saves or captures anything, the examples (and Try your own)
-  are a table: the value, then a column for each capture (the pattern's capture name first, then each named or
-  numbered group in order) with what it captured from that value; "–" when the group took no part in the match.
-  Hovering a column's heading lights its group up in the diagram.
+- **Groups in the examples**: when the pattern has groups, the examples (and Try your own) are a table: the value,
+  then a column for each group in the order they are defined, with what it matched in that value. A captured group's
+  heading is the number it is referred to by and its name (`\2 subnet`); the pattern's capture name, if any, comes
+  first (all of the match). A group that captures nothing has a column too, headed "group" (it has no number); the
+  box under the tabs hides those. "–" means the group took no part in the match. Hovering a heading lights its group
+  up in the diagram.
+- **Same text again…** asks which group: every group, in the order they are defined, as "group 1", "group 2
+  “subnet”" …, and those that capture nothing yet. Picking one of those makes it a numbered capture (one undo step).
+  The Selected piece pane offers the same list to change it.
 - Undo / redo (Ctrl+Z / Ctrl+Y), Delete removes the selected piece, and the pattern is kept in local storage.
 - **Decode a regex**: paste a regex (plain, or `/…/flags` as written in code) and **Decode this regex** (or Ctrl+Enter).
   A regex written in **verbose form** (over several lines, or with `(?x)` or an `x` flag) has its spaces, line breaks

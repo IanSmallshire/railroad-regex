@@ -713,6 +713,7 @@ def test_the_menu_adds_a_check_an_edge_and_same_text_again(rr):
     rr.get_by_test_id("rr-explain-go").click()
     rr.get_by_test_id("rr-plus").last.click()
     rr.get_by_test_id("rr-insert-ref").click()                        # offered now that a group is saved
+    rr.get_by_test_id("rr-ref-choice").first.click()                  # which group: there is one
     assert regex(rr) == r"(?<x>a)b\k<x>"
 
 
@@ -1087,7 +1088,10 @@ def test_examples_with_capture_groups_are_a_table_of_what_each_group_captured(rr
     decode(rr, FORMAT_SPEC)
     table = rr.get_by_test_id("rr-examples-table")
     expect(table).to_be_visible()
-    expect(table.get_by_test_id("rr-capture-head")).to_have_text(["fill", "align", "alt", "width", "version_spec"])
+    # the (?: … )? round fill and align captures nothing: it has no number
+    expect(table.get_by_test_id("rr-capture-head")).to_have_text(["group", "\\1 fill", "\\2 align", "\\3 alt", "\\4 width", "\\5 version_spec"])
+    rr.get_by_test_id("rr-plain-cols").uncheck()
+    expect(table.get_by_test_id("rr-capture-head")).to_have_text(["\\1 fill", "\\2 align", "\\3 alt", "\\4 width", "\\5 version_spec"])
     rows = capture_rows(rr, "rr-examples-table")
     assert len(rows) == 8
     for value, *groups in rows:
@@ -1116,7 +1120,7 @@ def test_the_patterns_capture_name_is_the_first_column(rr):
 
 def test_numbered_groups_are_columns_too(rr):
     decode(rr, r"""(["'])(\w+)\1""")
-    expect(rr.get_by_test_id("rr-examples-table").get_by_test_id("rr-capture-head")).to_have_text(["group 1", "group 2"])
+    expect(rr.get_by_test_id("rr-examples-table").get_by_test_id("rr-capture-head")).to_have_text(["\\1", "\\2"])
     for value, quote, word in capture_rows(rr, "rr-examples-table"):
         assert value == f"{quote}{word}{quote}"
 
@@ -1129,9 +1133,9 @@ def test_try_your_own_with_capture_groups_is_a_table(rr):
     expect(results).to_have_count(3)
     assert [r.get_attribute("class") for r in results.all()] == ["rr-yes", "rr-yes", "rr-no"]
     assert capture_rows(rr, "rr-try-table") == [
-        ["web-dev-01", "web", "dev", "01"],
-        ["api-prd", "api", "prd", "–"],                                  # the optional group took no part
-        ["web-test", "–", "–", "–"]]                                     # no match
+        ["web-dev-01", "web", "dev", "-01", "01"],                       # the (?:-…)? group, then n inside it
+        ["api-prd", "api", "prd", "–", "–"],                             # the optional group took no part
+        ["web-test", "–", "–", "–", "–"]]                                # no match
 
 
 # --- version and the Download page button ----------------------------------------------------------
@@ -1207,3 +1211,54 @@ def test_a_larger_icon_is_at_the_top_left(rr):
     b, title = logo.bounding_box(), rr.locator(".rr-header h1").bounding_box()
     assert b["x"] < 40 and b["y"] < 40 and b["width"] >= 40                 # top left, bigger than a favicon
     assert b["x"] + b["width"] <= title["x"]                                # before the title
+
+
+# --- same text again: pick the group; every group in the table --------------------------------------------
+
+def test_same_text_again_asks_which_group_listing_all_groups_in_order(rr):
+    decode(rr, r"(?:a[0-9])?-(?<second>b)-(?:c[0-9])+")
+    rr.get_by_test_id("rr-plus").last.click()
+    rr.get_by_test_id("rr-insert-ref").click()
+    choices = rr.get_by_test_id("rr-ref-choice")
+    # in the order they are defined, by number then name; groups that capture nothing are offered too
+    expect(choices.locator("strong")).to_have_text(["group (captures nothing yet)", "group 1 “second”", "group (captures nothing yet)"])
+    choices.nth(2).click()                                            # it now captures: group 2
+    assert regex(rr) == r"(?:a[0-9])?-(?<second>b)-(c[0-9])+\2"
+
+
+def test_picking_a_group_that_captures_nothing_makes_it_capture(rr):
+    decode(rr, r"x(?:a[0-9])+y")
+    rr.get_by_test_id("rr-plus").last.click()
+    rr.get_by_test_id("rr-insert-ref").click()
+    rr.get_by_test_id("rr-ref-choice").first.click()
+    assert regex(rr) == r"x(a[0-9])+y\1"
+    rr.locator("#rr-undo").click()                                    # one step: the capture and the reference
+    assert regex(rr) == r"x(?:a[0-9])+y"
+
+
+def test_same_text_again_is_offered_once_there_is_any_group(rr):
+    rr.get_by_test_id("rr-plus").last.click()
+    expect(rr.get_by_test_id("rr-insert-ref")).to_have_count(0)       # the example has no group
+    rr.keyboard.press("Escape")
+    decode(rr, r"x(?:a[0-9])+y")
+    rr.get_by_test_id("rr-plus").last.click()
+    expect(rr.get_by_test_id("rr-insert-ref")).to_have_count(1)
+
+
+def test_the_reference_editor_lists_every_group_and_can_move_it(rr):
+    decode(rr, r"(a)(?:b[0-9])?\1")
+    rr.locator("[data-type=ref]").click()
+    sel = rr.get_by_test_id("rr-ref-to")
+    expect(sel.locator("option")).to_have_count(2)
+    sel.select_option(index=1)                                        # the (?:b[0-9])? group: it now captures
+    assert regex(rr) == r"(a)(b[0-9])?\2"
+
+
+def test_the_table_has_a_column_for_groups_that_capture_nothing(rr):
+    decode(rr, r"^(?<app>[a-z]+)(?:-[0-9]{2})?$")
+    rows = capture_rows(rr, "rr-examples-table")
+    heads = rr.get_by_test_id("rr-examples-table").get_by_test_id("rr-capture-head")
+    expect(heads).to_have_text(["\\1 app", "group"])
+    for value, app, rest in rows:
+        assert value == app + ("" if rest == "–" else rest)
+        assert rest == "–" or re.fullmatch(r"-[0-9]{2}", rest)

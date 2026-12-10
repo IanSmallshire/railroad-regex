@@ -137,6 +137,8 @@
   }
   RR.numbers = (pattern) => new Map(number(pattern));
   const SECTION_NAME = (id) => `rr_c${id}`;
+  const SPY_NAME = (id) => `rr_g${id}`;
+  let spy = false, lookDepth = 0; // RR.spyRegex: every group not in a check is captured too
 
   /** {re, atomic}: atomic means a quantifier can follow it directly. */
   function core(n) {
@@ -156,7 +158,9 @@
       return { re: `\\${numbers.get(target.id) || 1}`, atomic: true };
     }
     if (n.type === "group") {
-      const re = RR.toRegexBody(n.items);
+      if (n.look) lookDepth++;
+      let re;
+      try { re = RR.toRegexBody(n.items); } finally { if (n.look) lookDepth--; }
       if (n.look && RR.LOOKS[n.look]) return { re: `${RR.LOOKS[n.look][0]}${re})`, atomic: true };
       if (n.name) return { re: `(?<${n.name}>${re})`, atomic: true };
       if (n.capture) return { re: named ? `(?<${SECTION_NAME(n.id)}>${re})` : `(${re})`, atomic: true };
@@ -181,8 +185,10 @@
     if (RR.fixed(n)) return c.re; // a check or an edge is not repeated
     const { min, max } = RR.effectiveRepeat(n);
     const q = RR.quantifier(min, max);
-    if (!q) return c.re;
-    return (c.atomic ? c.re : `(?:${c.re})`) + q + (n.lazy && min !== max ? "?" : "");
+    const re = !q ? c.re : (c.atomic ? c.re : `(?:${c.re})`) + q + (n.lazy && min !== max ? "?" : "");
+    // spying: a group that captures nothing gets a name, around all it matches (its repeats too)
+    if (spy && !lookDepth && n.type === "group" && !n.look && !n.name && !n.capture) return `(?<${SPY_NAME(n.id)}>${re})`;
+    return re;
   };
 
   // \1 then a digit would read as \10: keep them apart
@@ -194,6 +200,44 @@
     let body = RR.toRegexBody(pattern.items);
     if (pattern.name) body = `(?<${pattern.name}>${body})`;
     return pattern.whole ? `^${body}$` : body;
+  };
+
+  /** The groups a "same text again" can point at, in the order they are defined (the order of their opening
+      brackets): [{ group, n, captured }], n: its number in the regex if it captures (a group that does not would be
+      captured when picked). Checks themselves are not in the list. */
+  RR.groupsInOrder = function (pattern) {
+    const nums = number(pattern), out = [];
+    walk(pattern.items, (g) => {
+      if (g.type === "group" && !g.look) out.push({ group: g, n: nums.get(g.id) || null, captured: !!(g.name || g.capture) });
+    });
+    return out;
+  };
+
+  /** For the examples table: one regex in which every group outside a check captures, and its columns in order:
+      [{ key, id, n, name, captured, whole }]: `key` is the group's name in the regex's match.groups; `n` the number
+      a captured group has in the real regex (what \N refers to). null if it cannot be built (a raw \1, a repeated name). */
+  RR.spyRegex = function (pattern) {
+    const nums = number(pattern);
+    targets = pattern; named = true; spy = true; lookDepth = 0;
+    let body;
+    try { body = RR.toRegexBody(pattern.items); } finally { named = false; spy = false; lookDepth = 0; }
+    if (/(^|[^\\])(\\\\)*\\[1-9]/.test(body)) return null;
+    if (pattern.name) body = `(?<${pattern.name}>${body})`;
+    let re;
+    try { re = new RegExp(pattern.whole ? `^${body}$` : body, "u"); } catch (_) { return null; }
+    const cols = [];
+    if (pattern.name) cols.push({ key: pattern.name, id: "pattern", n: 1, name: pattern.name, captured: true, whole: true });
+    (function visit(items, inLook) {
+      for (const n of items) {
+        if (n.type === "group") {
+          if (!n.look && (n.name || n.capture)) cols.push({ key: n.name || SECTION_NAME(n.id), id: n.id, n: nums.get(n.id), name: n.name || "", captured: true });
+          // optional (or "any number"): an empty capture means it was left out
+          else if (!n.look && !inLook && RR.nodeRegex(n)) cols.push({ key: SPY_NAME(n.id), id: n.id, n: null, name: "", captured: false, optional: n.min === 0 });
+          visit(n.items, inLook || !!n.look);
+        } else if (n.type === "choice") n.options.forEach((o) => visit(o, inLook));
+      }
+    })(pattern.items, false);
+    return { re, cols };
   };
 
   RR.validName = (name) => !name || /^[A-Za-z_][A-Za-z0-9_]*$/.test(name);

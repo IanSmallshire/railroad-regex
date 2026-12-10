@@ -292,3 +292,8 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
 .rr-cap-table tr.rr-bad td { box-shadow: inset 0 1px 0 var(--danger), inset 0 -1px 0 var(--danger); }
 .rr-try-table .rr-yes .rr-tick { color: var(--chars); }
 .rr-try-table .rr-no .rr-tick { color: var(--danger); }
+.rr-cap-table th .rr-cap-num { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--group); }
+.rr-cap-table th.rr-cap-plain { font-style: italic; font-weight: 400; }
+.rr-cap-table td.rr-cap-plain-cell { color: var(--fg); }
+.rr-check[hidden] { display: none; }
+.rr-small-check { font-size: 0.8rem; color: var(--muted); }

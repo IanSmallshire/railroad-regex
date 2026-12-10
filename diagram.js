@@ -721,30 +721,46 @@
     catch (_) { return null; }
   }
 
-  /** The capture groups, as columns: the pattern's own capture name first (all of the match), then each saved or
-      captured group in order. `n`: its number in the compiled regex. */
-  function captureColumns() {
+  /** The table's columns and the regex that fills them: every group outside a check, in the order they are defined
+      (the pattern's own capture name first); a group that captures nothing too, unless that is switched off. If that
+      regex cannot be built, the captures of the real regex only. */
+  function tableColumns() {
     const p = Object.assign({}, pattern, { name: RR.validName(pattern.name) ? pattern.name : "" });
+    const all = RR.spyRegex(p);
+    if (all) return { re: all.re, cols: all.cols.filter((c) => c.captured || els.plainCols.checked) };
+    const re = compiled();
+    if (!re) return { re: null, cols: [] };
     const nums = RR.numbers(p), cols = [];
-    if (p.name) cols.push({ label: p.name, n: 1, title: "the capture name: all of the match" });
-    for (const g of RR.captures(p)) cols.push({ label: g.name || `group ${nums.get(g.id)}`, n: nums.get(g.id), id: g.id, title: RR.describeNode(g) });
-    return cols;
+    if (p.name) cols.push({ n: 1, name: p.name, captured: true, whole: true, id: "pattern" });
+    for (const g of RR.captures(p)) cols.push({ n: nums.get(g.id), name: g.name || "", captured: true, id: g.id });
+    return { re, cols };
   }
 
   /** What a group captured: its text, "(empty)", or "–" when it took no part in the match. */
   function captureCell(m, col) {
-    const v = m ? m[col.n] : undefined;
-    return h("td", { class: "rr-cap", "data-testid": "rr-capture", "data-group": col.label },
+    let v = !m ? undefined : col.key !== undefined ? (m.groups || {})[col.key] : m[col.n];
+    if (v === "" && col.optional) v = undefined; // an optional group that matched nothing was left out
+    return h("td", { class: `rr-cap${col.captured ? "" : " rr-cap-plain-cell"}`, "data-testid": "rr-capture", "data-group": col.name || (col.n ? `\\${col.n}` : "group") },
       v === undefined ? h("span", { class: "rr-cap-none", title: "this group took no part in the match" }, "–")
         : v === "" ? h("span", { class: "rr-cap-none" }, "(empty)") : h("code", {}, v));
+  }
+
+  /** A column heading: the number a captured group is referred to by (\1 …) and its name; a group that captures
+      nothing has no number. */
+  function columnHead(c) {
+    if (c.whole) return h("th", { title: "the capture name: all of the match", "data-testid": "rr-capture-head" }, c.name);
+    if (!c.captured) return h("th", { class: "rr-cap-plain", "data-testid": "rr-capture-head", title: "This group captures nothing, so it has no number " +
+      "and cannot be referred to. Pick it for a Same text again to make it capture.",
+      onmouseenter: () => lightGroup(c.id, true), onmouseleave: () => lightGroup(c.id, false) }, "group");
+    return h("th", { "data-testid": "rr-capture-head", title: `Group ${c.n}: \\${c.n} refers to it${c.name ? `, as does \\k<${c.name}>` : ""}`,
+      onmouseenter: () => lightGroup(c.id, true), onmouseleave: () => lightGroup(c.id, false) },
+    h("span", { class: "rr-cap-num" }, `\\${c.n}`), c.name ? ` ${c.name}` : "");
   }
 
   /** A table: headers (`head`, then one per capture group) over the given rows. */
   function captureTable(testid, cols, head, rows) {
     return h("div", { class: "rr-cap-wrap" }, h("table", { class: "rr-cap-table", "data-testid": testid },
-      h("thead", {}, h("tr", {}, ...head.map((t) => h("th", {}, t)),
-        ...cols.map((c) => h("th", { title: c.title, "data-testid": "rr-capture-head", onmouseenter: () => c.id && lightGroup(c.id, true),
-          onmouseleave: () => c.id && lightGroup(c.id, false) }, c.label)))),
+      h("thead", {}, h("tr", {}, ...head.map((t) => h("th", {}, t)), ...cols.map(columnHead))),
       h("tbody", {}, ...rows)));
   }
 
@@ -758,14 +774,15 @@
     const list = pattern.items.length ? RR.examples(pattern, 8) : [];
     const sections = RR.sectionRegex(pattern);
     const value = (v) => h("code", {}, v === "" ? "(empty)" : coloured(v, sections).nodes);
-    const cols = re ? captureColumns() : [];
+    const { re: all, cols } = re ? tableColumns() : { cols: [] };
+    els.plainColsRow.hidden = !(RR.spyRegex(pattern) || { cols: [] }).cols.some((c) => !c.captured);
     if (!cols.length) {
       els.examples.replaceChildren(h("ul", { class: "rr-examples" }, ...list.map((v) => h("li", { class: re && re.test(v) ? "" : "rr-bad", "data-testid": "rr-example" }, value(v)))));
       return;
     }
     // with capture groups: a table, the value and what each group captured from it
     els.examples.replaceChildren(captureTable("rr-examples-table", cols, ["Value"], list.map((v) => {
-      const m = re.exec(v);
+      const m = all.exec(v);
       return h("tr", { class: m ? "" : "rr-bad" }, h("td", { class: "rr-cap-value", "data-testid": "rr-example", "data-value": v }, value(v)),
         ...cols.map((c) => captureCell(m, c)));
     })));
@@ -777,7 +794,7 @@
     const sections = RR.sectionRegex(pattern);
     const tick = (m) => h("span", { class: "rr-tick" }, m ? "✓" : "✗");
     const shown = (l, m) => h("code", {}, m ? (sections ? coloured(l, sections).nodes : l) : l);
-    const cols = re ? captureColumns() : [];
+    const { re: all, cols } = re ? tableColumns() : { cols: [] };
     if (!cols.length) {
       els.tryOut.replaceChildren(h("ul", { class: "rr-try" }, ...lines.map((l) => {
         const m = re ? re.exec(l) : null;
@@ -786,7 +803,7 @@
       return;
     }
     els.tryOut.replaceChildren(captureTable("rr-try-table", cols, ["", "Value"], lines.map((l) => {
-      const m = re.exec(l);
+      const m = all.exec(l);
       return h("tr", { class: m ? "rr-yes" : "rr-no", "data-testid": "rr-try-result" }, h("td", {}, tick(m)),
         h("td", { class: "rr-cap-value", "data-value": l }, shown(l, m)), ...cols.map((c) => captureCell(m, c)));
     })));
@@ -850,9 +867,11 @@
   }
 
   /** `merge`: part of the change just made (one undo step). */
-  function insert(list, index, type, merge) {
-    const node = type === "ref" ? RR.make("ref", { to: (RR.captures(pattern)[0] || {}).id || null }) : RR.make(type);
-    if (merge) { list.splice(index, 0, node); save(); render(); } else change(() => list.splice(index, 0, node));
+  /** `to`: for "same text again", the group it repeats (one that captures nothing is made to capture). */
+  function insert(list, index, type, merge, to) {
+    const node = type === "ref" ? RR.make("ref", { to: to ? to.id : null }) : RR.make(type);
+    const apply = () => { if (to) capture(to); list.splice(index, 0, node); };
+    if (merge) { apply(); save(); render(); } else change(apply);
     // a new choice: start typing its first option
     select(type === "choice" ? node.options[0][0].id : node.id);
   }
@@ -863,10 +882,10 @@
     openInsertMenu(null, 0, anchor, {
       title: "New option",
       nothing: () => { change(() => choice.options.push([])); select(choice.id); },
-      pick: (type) => {
+      pick: (type, to) => {
         const list = [];
         change(() => choice.options.push(list));
-        insert(list, 0, type, true);
+        insert(list, 0, type, true, to);
       },
     });
   }
@@ -936,7 +955,7 @@
     null,
     ["check", "Check…", "must (or must not) come next or just before; matches no characters, e.g. not just after a letter"],
     ["edge", "Start / end", "the start or end of the text, or a word boundary"],
-    ["ref", "Same text again", "exactly what a saved or captured group matched, e.g. the same quote mark", (p) => RR.captures(p).length > 0],
+    ["ref", "Same text again…", "exactly what a group matched, e.g. the same quote mark; you pick the group next", (p) => RR.groupsInOrder(p).length > 0],
   ];
 
   /** A small drawing of a kind of piece, in the diagram's own style, for the insert menu. */
@@ -980,7 +999,12 @@
   /** `option`: the menu is for a new option of a choice ({title, pick(type), nothing()}) instead of a place in a list. */
   function openInsertMenu(list, index, anchor, option) {
     closeMenu();
-    const pick = (type) => { closeMenu(); if (option) option.pick(type); else insert(list, index, type); };
+    const pick = (type) => {
+      closeMenu();
+      // same text again: ask which group first
+      if (type === "ref") { openRefMenu(anchor, (g) => (option ? option.pick("ref", g) : insert(list, index, "ref", false, g))); return; }
+      if (option) option.pick(type); else insert(list, index, type);
+    };
     const item = (testid, label, hint, type, onclick) => h("button", { type: "button", role: "menuitem", "data-testid": testid, onclick },
       h("span", { class: "rr-menu-words" }, h("strong", {}, label), h("span", {}, hint)), sample(type));
     const menu = h("div", { class: "rr-menu", role: "menu", "data-testid": "rr-insert-menu" },
@@ -995,6 +1019,32 @@
     els.menu = menu;
     els.menuAnchor = anchor;
   }
+  /** A group as listed for "same text again": its number then its name, or that it captures nothing yet. */
+  function groupLabel(x) {
+    return x.captured ? `group ${x.n}${x.group.name ? ` “${x.group.name}”` : ""}` : "group (captures nothing yet)";
+  }
+
+  /** Which group should "same text again" repeat? Every group, in the order they are defined. */
+  function openRefMenu(anchor, onPick) {
+    closeMenu();
+    const menu = h("div", { class: "rr-menu rr-ref-menu", role: "menu", "data-testid": "rr-ref-menu" },
+      h("div", { class: "rr-menu-title" }, "Same text as which group?"),
+      RR.groupsInOrder(pattern).map((x) => h("button", { type: "button", role: "menuitem", "data-testid": "rr-ref-choice", "data-id": x.group.id,
+        onmouseenter: () => lightGroup(x.group.id, true), onmouseleave: () => lightGroup(x.group.id, false),
+        onclick: () => { lightGroup(x.group.id, false); closeMenu(); onPick(x.group); } },
+      h("span", { class: "rr-menu-words" }, h("strong", {}, groupLabel(x)),
+        h("span", {}, `${RR.describe(x.group.items) || "empty"}${x.captured ? "" : ": picking it makes it capture"}`)))));
+    document.body.append(menu);
+    position(menu, anchor.getBoundingClientRect());
+    const first = menu.querySelector("button");
+    if (first) first.focus();
+    els.menu = menu;
+    els.menuAnchor = anchor;
+  }
+
+  /** A group that a "same text again" points at must capture: a plain one becomes a numbered capture. */
+  function capture(g) { if (g && !g.name && !g.capture && !g.look) g.capture = true; }
+
   function closeMenu() { if (els.menu) { els.menu.remove(); els.menu = null; els.menuAnchor = null; } }
 
   /** When what is under a menu scrolls, the menu follows its + (or button); once that is out of sight it closes. */
@@ -1115,14 +1165,18 @@
           Object.entries(RR.EDGES).map(([k, v]) => h("option", { value: k, selected: n.at === k }, `${v[1]} (${v[0]})`))),
         h("small", {}, "Matches no characters: only where it is in the text.")));
     } else if (n.type === "ref") {
-      const caps = RR.captures(pattern);
-      const name = (g) => (g.name ? `“${g.name}”` : `group ${nums.get(g.id) || "?"}`) + `: ${RR.describe(g.items) || "empty"}`;
+      const groups = RR.groupsInOrder(pattern);
       body.push(h("div", { class: "rr-field" }, h("label", {}, "Same text as"),
-        caps.length
-          ? h("select", { "data-testid": "rr-ref-to", onchange: (e) => change(() => { n.to = e.target.value; }) },
+        groups.length
+          ? h("select", { "data-testid": "rr-ref-to", onchange: (e) => {
+            const g = groups.find((x) => x.group.id === e.target.value);
+            change(() => { capture(g && g.group); n.to = e.target.value; });
+            openEditor(false); // the numbers may have moved up
+          } },
             RR.refTarget(pattern, n) ? null : h("option", { value: "", selected: true }, "(a group that has been removed)"),
-            caps.map((g) => h("option", { value: g.id, selected: n.to === g.id }, name(g))))
-          : h("span", { class: "rr-hint" }, "No group is saved or captured yet: give a group a name first."),
+            groups.map((x) => h("option", { value: x.group.id, selected: n.to === x.group.id },
+              `${groupLabel(x)}: ${RR.describe(x.group.items) || "empty"}`)))
+          : h("span", { class: "rr-hint" }, "There is no group yet: put pieces in a group first."),
         h("small", {}, "Matches exactly the characters that group matched, e.g. the same quote mark at both ends.")));
     } else if (n.type === "any") {
       body.push(h("p", { class: "rr-hint" }, "Any single character: letters, digits, symbols or spaces."));
@@ -1356,7 +1410,7 @@
   function init() {
     for (const id of ["diagram", "editor", "regex", "sentence", "whole", "name", "nameError", "examples", "tryInput", "tryOut", "undo", "redo",
       "preset", "new", "copy", "more", "input", "learnGo", "explainGo", "notes", "inputError", "inputSame",
-      "zoomIn", "zoomOut", "zoomFit", "zoomReset", "zoomLevel", "mapOn", "minimap"])
+      "zoomIn", "zoomOut", "zoomFit", "zoomReset", "zoomLevel", "mapOn", "minimap", "plainCols", "plainColsRow"])
       els[id] = document.getElementById(`rr-${id}`);
     // Start from values or a regex: one box, a button for each (values, or a text file, can be dropped on it)
     els.learnGo.addEventListener("click", learn);
@@ -1397,6 +1451,7 @@
     for (const e of document.querySelectorAll("[data-testid=rr-version], [data-testid=rr-about-version]")) e.textContent = `v${RR.VERSION}`;
     document.querySelector("[data-testid=rr-logo]").src = document.querySelector("link[rel=icon]").href; // one picture for both
     initDownload();
+    els.plainCols.addEventListener("change", () => { renderExamples(); renderTry(); });
     // Help: the About & help dialog (Escape or a click outside it closes it)
     const about = document.getElementById("rr-about");
     document.getElementById("rr-help").addEventListener("click", () => {
