@@ -1,140 +1,187 @@
 # Railroad regex builder
 
-Design a regex as a railroad diagram, without writing regex: build it piece by piece, from example values, or by
-decoding an existing regex. A single offline page with no dependencies: open `index.html` straight from disk, or
-`./serve.sh` to serve it on the LAN (port 9081). It was made for writing detection rules for AzureAnon, where a capture
-name is the category a match is added to.
+A single web page for reading and building regular expressions as railroad diagrams. Paste a complex regex to see
+its structure, or give it a list of example values and it builds a starting regex from what they have in common. You
+can then change the diagram piece by piece without writing regex by hand.
 
-Tests: `uv sync && .venv/bin/python -m playwright install chromium && .venv/bin/python -m pytest`.
+It was made for writing detection rules for AzureAnon. There, a rule describes known sensitive strings found in code,
+and the regex is meant to find similar strings that were not listed. A capture name in a rule is the category the
+match is added to.
 
-## The page
+The page has no dependencies, needs no build step and works offline.
 
-The page is laid out as:
+## Running it
 
+- **From disk:** open `index.html` in a browser.
+- **On the network:** run `./serve.sh [PORT] [BIND]`. The defaults are port 9081 on all interfaces. When the page is
+  served over http(s), a **⬇ Download page** button saves `railroad-regex-vX.Y.Z.html`: one file with the styles and
+  scripts inlined, which also works offline.
+
+Your current pattern is kept in the browser's local storage.
+
+## Three ways to start
+
+| Start with | How | What you get |
+| --- | --- | --- |
+| Nothing | **New** | An empty track from *start* to *end*. |
+| A regex | Paste it in the top box and press **Decode this regex** (Ctrl+Enter). | The regex drawn as a diagram, with notes on anything unusual. |
+| Example values | Paste or drop values (one per line, or a text file) and press **Build from these values**. | A pattern that matches them, with a summary of what was found. |
+
+**Examples…** offers some ready-made patterns. Undo (Ctrl+Z) brings back the diagram you had before.
+
+### Decoding a regex
+
+- Accepted input:
+  - a plain regex, or `/…/flags` as it is written in code;
+  - a verbose regex: several lines with `# comments`, or one with `(?x)` or the `x` flag. Spaces, line breaks and
+    comments are dropped, except inside `[…]` or when escaped (`\ `, `\#`);
+  - Python's `(?P<name>…)` and `(?P=name)`.
+- What each part becomes:
+  - named groups become groups "saved as *name*";
+  - look-arounds become orange "check" groups;
+  - `[^…]`, `\w`, `\d`, `\s` and ranges become **Characters**;
+  - `^`, `$`, `\b` and `\B` become **Start / end** pieces;
+  - `\1` and `\k<name>` become **Same text again**.
+- Anything with no piece of its own (inline flags, for example) is kept as a grey **Regex** piece, written as it was.
+- The notes say whether the diagram writes the regex back exactly, or how it differs (`\d` becomes `[0-9]`, for
+  example).
+- In a verbose regex, each `# comment` is drawn over the piece it describes:
+  - a comment at the end of a line goes on the outermost piece that starts on that line;
+  - a comment on a line of its own goes on the next piece;
+  - a comment after a closing `)` goes on that group;
+  - a block of comments at the top that is followed by a blank line is treated as a header, not as a piece's comment.
+
+### Building from values
+
+- Each value is cut into runs of letters, runs of digits and the delimiters between them.
+- Values with the same runs are lined up run by run:
+  - a delimiter that only some values have becomes optional;
+  - a run that never changes becomes text;
+  - a run with a few repeated values becomes **One of**;
+  - a run that varies becomes **Characters** of the kinds seen.
+- Values whose runs differ become separate options.
+- The notes summarise the delimiters, e.g. *Delimiter "-": mandatory in 4 places; optional in 1 place*.
+
+## Reading the diagram
+
+The track runs left to right from **start** to **end**. A value matches if you can follow the track through it.
+
+| Drawn as | Meaning |
+| --- | --- |
+| Blue rounded box | Text, matched exactly |
+| Green box | Characters: a set such as a–z, 0–9, or extra characters |
+| Dashed red box | Any character except those listed |
+| Purple "one of" frame | Choose one of the options, each on its own track |
+| Teal "group" frame | Pieces treated as one; "saved as *name*" when it captures |
+| Dashed orange "check" frame | What must or must not come next or before; it matches no characters |
+| Pink dotted box | Same text again as an earlier group, with a dotted line back to that group |
+| Line over a piece | It is optional |
+| Loop under a piece | It repeats; the label gives how many times, and "fewest" if the repeat is lazy |
+| Green italics | A comment |
+
+Each top-level piece has a **section colour**. The colour appears in a strip under the piece, as the underline of
+its part of the regex, and behind the characters it matched in the examples. Hovering a section in the regex or in a
+match highlights it in the diagram.
+
+### Long diagrams
+
+- A diagram too wide for the pane wraps into rows. The track runs down from the end of a row and back to the start of
+  the next one.
+- A group or option too wide for the pane wraps inside its frame:
+  - after its last row the track carries straight on to whatever follows;
+  - it climbs back up to the first row only where both ends must be level: inside a **One of**, or when the group is
+    optional or repeats.
+- To move around:
+  - drag the background to pan;
+  - use Ctrl+wheel or a pinch to zoom;
+  - use the toolbar's **−**, **+**, **Fit width** and **100%** buttons;
+  - use the **map** in the corner: click or drag it to jump to that part of the diagram.
+- The divider between the columns can be dragged, or moved with the arrow keys. Double-click it to reset it.
+
+## Editing
+
+- **Adding pieces:** click a grey **+** on the track to add one of:
+  - **Text**;
+  - **One of…**;
+  - **Characters**;
+  - **Any character**;
+  - **Check…**;
+  - **Start / end**;
+  - **Same text again…** (once there is a group). This asks which group to use. It lists every group in the order
+    they are defined, by number and name, including groups that capture nothing yet; picking one of those makes it
+    capture.
+- **Changing a piece:** click it and use the **Selected piece** pane. There you can set:
+  - its text or characters;
+  - how many times it occurs: once, optional, exactly N, between N and M, at least N, or any number;
+  - whether a repeat takes as few as possible;
+  - its group name;
+  - its **Comment**.
+- **Text pieces** can be:
+  - split at the cursor;
+  - split into parts, so `loc-01` becomes `loc`, `-`, `01`;
+  - turned into **Characters** of the same kinds and length, so `Ab-12` becomes `[a-zA-Z0-9-]{5}`.
+- **Groups:**
+  - Shift+click a second piece to select the run between them, then press **Group them**;
+  - or use **Put in a group** on a single piece;
+  - **Ungroup** puts the pieces back in line.
+- **Options:**
+  - **+ option** on a One of adds a branch; **Nothing** adds an empty branch, which makes the whole choice optional;
+  - the red × at the end of a branch removes it.
+- **Keyboard:** Ctrl+Z / Ctrl+Y undo and redo, and Delete removes the selected piece.
+
+## Output
+
+The left column shows the pattern in several forms:
+
+- **Regex:** the regex in one line, syntax coloured, with **Copy**. You can choose whole-value or anywhere matching,
+  and an optional capture name for the whole match.
+- **In words:** a plain-English sentence describing the pattern.
+- **Verbose, with comments:** the same regex laid out in the diagram's sections.
+  - Each piece gets a line, or an indented block for a group or **One of**.
+  - Each line has a comment: your own, or a description of what the piece matches.
+  - It works with Python's `re.VERBOSE`, or as documentation next to the one-line regex.
+  - Decoding it gives back the same regex.
+  - Use **Copy** to copy it, or **Open** to view it full width.
+- **Examples it matches:** random values that match the pattern.
+- **Try your own:** your own values, checked against the pattern.
+- **Group columns:** when the pattern has groups, Examples and Try your own become a table.
+  - There is one column per group, in the order the groups are defined.
+  - Headings look like `\2 subnet`.
+  - Groups that capture nothing get a column headed "group". A checkbox hides these columns.
+  - "–" means the group took no part in the match.
+
+### Export SVG
+
+**Export SVG…** in the diagram toolbar saves the diagram as standalone SVG files, with the colours built in and the
++ buttons left out.
+
+- **Maximum width:** the diagram is laid out again to fit this width. If a piece cannot wrap that narrow, the whole
+  diagram is scaled down to fit.
+- **Page length:** if set, you get one file per page.
+  - Pages break between rows where a row fits on a page.
+  - A row taller than a page is cut at the page boundary.
+  - For A4 portrait, about 720 × 1050 px fits within the margins.
+
+## Development
+
+| File | Contents |
+| --- | --- |
+| `index.html` | The page |
+| `style.css` | Styles |
+| `model.js` | The pattern model with no DOM: parsing, regex and verbose output, sentences, building from values, examples |
+| `diagram.js` | Diagram layout and drawing, editing, and the rest of the UI |
+| `tests/test_railroad.py` | pytest and Playwright tests, run in headless Chromium against the page opened from disk |
+
+```sh
+uv sync
+uv run playwright install chromium
+uv run pytest -q
 ```
-+--------------+---------------------------------+
-| Start        | Start from values or a regex    |
-+--------------+---------------------------------+
-| Selected     |                                 |
-| piece        |            Diagram              |
-+--------------+                                 |
-| Regex +      |                                 |
-| In words     |                                 |
-+--------------+                                 |
-| Examples /   |                                 |
-| Try your own |                                 |
-+--------------+---------------------------------+
-```
 
-The left and right columns **scroll on their own**: the diagram stays in view while you scroll down to the examples,
-and a long diagram scrolls without moving the left column. On a narrow screen it is one column and the page scrolls.
+GitHub Actions runs the tests on every push and pull request.
 
-- **Version** next to the title (and in Help), kept in step with `pyproject.toml`.
-- **⬇ Download page** (top right, only when the page is served over http or https): saves `railroad-regex-vX.Y.Z.html`,
-  one file with the style sheet and scripts written into it, which works offline when opened from disk. Your
-  diagram is not included. From a file the button is hidden: it is already saved.
-- The **favicon** (a track with a piece and a bypass) is an SVG inside the page, so a downloaded copy keeps it; a
-  larger copy of it sits at the top left, before the title.
-- **Help** (green, top right): who wrote it and why, the source and licence, and a short how-to. Escape or a click
-  outside closes it.
-- **Start**: **New** (an empty diagram), **Examples…** (ready-made patterns), Undo / Redo.
-- **Start from values or a regex**: one box. Type or drop values and **Build from these values**, or paste a regex and
-  **Decode this regex** (Ctrl+Enter). The notes on what was found appear under it.
-- The **divider** between the left column and the diagram can be dragged (or focused and moved with the arrow keys;
-  Shift for bigger steps). Its place is kept; double-click puts it back. The diagram re-wraps as it moves.
-- **Selected piece** has a fixed height, the tallest its settings get (a named group with a repeat range), so the page
-  does not jump as you click around; its settings are a label column and a value column.
-- **Size**: the diagram is never drawn smaller than 1.15× (it used to be squeezed to fit the pane); when it is too long
-  for the pane it **wraps into rows**: the track runs down from the end of a row, back to the left (with an arrow)
-  and on into the next row. A narrower window gives more rows.
-- **Wrapping inside groups**: a group or option too wide for the pane wraps into rows inside its frame. The track runs
-  down from the end of a row and back to the left into the next one. After the last row it carries straight on to
-  what follows, from that row; only where its two ends must be level (an option of a "one of", or a group that is
-  optional or repeats, whose bypass or loop joins them) does it climb the right-hand side back to the first row. Only what does not fit is wrapped, from the outside
-  in; a sequence with less than 400 units of room stays on one line (deep rows that narrow are harder to read than
-  panning).
-- **Moving around a big diagram**: the diagram has its own view, filling the rest of the right column. Drag the
-  background with the mouse to pan (a click that does not move still selects), scroll as usual, **Ctrl+wheel** (or a
-  trackpad pinch) to zoom around the pointer, or use **−** / **+**, **Fit width** and **100%**. When the diagram does
-  not fit, a **map** of all of it sits in the corner with the part in view outlined: click or drag on it to go there
-  (the "map" box hides it). An open + menu follows its + as the view moves, and closes once it is out of sight.
-- **Colours**: each top-level piece of the diagram has a section colour, shown as a strip under it, as an underline
-  under its part of the regex and behind the characters it matched in the examples and in Try your own. Hovering a
-  section in the regex or a match lights it up in the diagram. The regex is also syntax coloured (classes, groups,
-  repeats, escapes, alternatives, anchors).
+The version is `RR.VERSION` in `model.js` and must match `pyproject.toml`; a test checks that they do.
 
-- The track runs from **start** (left) to **end** (right). Click a grey **+** to add a piece there:
-  **Text** (exact letters), **One of…** (choose between options; each option is its own little track, and the
-  grey **+ option** branch adds another), **Characters** (a–z, A–Z, 0–9 and/or extra characters) or **Any character**;
-  below a line, **Check…** (what must or must not come next or just before, matching no characters), **Start / end**
-  (`^`, `$`, a word boundary `\b` or `\B`) and, once there is a group, **Same text again** (`\1`, `\k<name>`).
-- **Same text again** is drawn as a pink dotted box ("same as group 1"), and a dotted line runs from it back to its
-  group, which gets the same dotted pink frame and "group 1 (captured)" tab. Naming the group turns `\1` into
-  `\k<name>`.
-- A repeat can be made **as few as possible** (lazy: `*?`, `{1,5}?`): which values match stays the same, but in a
-  longer text it can change which part is picked and so what a group saves. The loop says "fewest".
-- A **Text** piece can be **split at the cursor** (selected letters become a piece of their own), **split into parts**
-  (between letters, digits and other characters: `loc-01` becomes `loc`, `-`, `01`), or turned into **Characters** of
-  the kinds it holds, as many as it has letters (`Ab-12` becomes `[a-zA-Z0-9-]{5}`). A repeated text that is split
-  keeps repeating as a group.
-- Click a piece to edit it in the **Selected piece** pane, in plain words: its text or characters, and **how many times** (once, optional, exactly N,
-  between N and M, at least N, any number). The pane shows the regex for that piece as context; optional pieces get a
-  bypass line over them and repeated ones a loop under them.
-- Beside the diagram: the regex (whole value or anywhere; an optional capture name, which in AzureAnon would be the
-  category) and the pattern in words; under them, random examples it matches and a box to try your own values.
-- **Groups in the examples**: when the pattern has groups, the examples (and Try your own) are a table: the value,
-  then a column for each group in the order they are defined, with what it matched in that value. A captured group's
-  heading is the number it is referred to by and its name (`\2 subnet`); the pattern's capture name, if any, comes
-  first (all of the match). A group that captures nothing has a column too, headed "group" (it has no number); the
-  box under the tabs hides those. "–" means the group took no part in the match. Hovering a heading lights its group
-  up in the diagram.
-- **Same text again…** asks which group: every group, in the order they are defined, as "group 1", "group 2
-  “subnet”" …, and those that capture nothing yet. Picking one of those makes it a numbered capture (one undo step).
-  The Selected piece pane offers the same list to change it.
-- Undo / redo (Ctrl+Z / Ctrl+Y), Delete removes the selected piece, and the pattern is kept in local storage.
-- **Decode a regex**: paste a regex (plain, or `/…/flags` as written in code) and **Decode this regex** (or Ctrl+Enter).
-  A regex written in **verbose form** (over several lines, or with `(?x)` or an `x` flag) has its spaces, line breaks
-  and `# comments` left out first (inside `[ … ]`, and escaped as `\ ` or `\#`, they are characters). Python's
-  `(?P<name>…)` and `(?P=name)` are read as `(?<name>…)` and `\k<name>`.
-- **Export SVG…** (diagram toolbar): saves the diagram as standalone SVG (the page's colours written in, no + buttons).
-  Give a maximum width and it is laid out again for that width, wrapping as on the page (drawn smaller if some piece
-  cannot wrap that narrow). Give a page length and it is split into one file per page, between rows where a row fits
-  on a page; a row taller than a page is cut where the page ends.
-- **Verbose, with comments** (under the regex): the same regex in sections, as in the diagram, one line (or an
-  indented block for a group or "one of", with `|` before each later option) per piece, each with a comment: the
-  piece's own comment, or what it matches in words. A header says how to use it (Python's `re.VERBOSE`, or as a
-  comment beside the one-line regex: JavaScript has no verbose flag). **Copy** it, or **Open** it full width.
-  Decoding it gives back the same regex; the comments the page wrote itself are not read back as comments.
-- **Comments**: each `# comment` of a verbose regex is drawn in green italics over the piece it is about: the
-  outermost piece its line starts (`(?P<fill>.)?  # fill character` goes on the `fill` group, `(?:  # …` on the
-  group that opens there). A comment on a line of its own goes on the next piece; one on a line that only closes a
-  group (`)?  # end of …`) goes on that group, unless it has a comment already. Comments on `^` and `$` go over the
-  start and end of the diagram. Text on different lines stays in separate pieces, so each keeps its comment. A
-  piece's comment can be typed, changed or cleared in the **Comment** box of the Selected piece pane; comments are
-  kept with the pattern but are not part of the regex.
-  It is drawn as a diagram you can then change, with notes on what each unusual part means. Named groups
-  `(?<name>…)` become a group "saved as name" (its name can be changed or cleared in the Selected piece pane);
-  look-arounds `(?=…)` `(?!…)` `(?<=…)` `(?<!…)` become a dashed orange "check" group that matches no characters;
-  `[^…]`, `\w`, `\d`, `\s` and ranges like `a-f` become Characters. `^` / `$` inside the regex and `\b` become Start / end
-  pieces, `\1` / `\k<name>` Same text again, and lazy repeats stay lazy. What has no piece of its own (inline flags
-  …) is kept as a grey Regex piece, written as it was. The pane says whether the diagram gives back
-  the same regex, or how it writes it (`\d` as `[0-9]`, for example). An invalid regex is reported and the diagram
-  left alone.
-- **From values**: paste or drop real values (one per line, or a text file) and **Build from these values**. Each
-  value is cut into runs of letters, runs of digits and the delimiters between them. Values with the same runs line up
-  run by run whatever their delimiters, so a delimiter some values leave out becomes **optional** (not a second copy of
-  the diagram), and the notes start with a summary such as *Delimiter "-": mandatory in 4 places; optional in 1 place*.
-  A run that never changes becomes text, one with a few repeating values becomes "one of", and one that varies becomes
-  characters of the kinds seen, keeping any character that is in the same place in every value and a shared start or
-  end. Runs never split by a delimiter that repeat as a whole (`a10`, `t9r4`) stay one "one of". Values whose runs
-  differ become options. Undo brings the old diagram back.
-- **+ option** asks what the new option starts with (Text, One of, Characters, Any character, Group) or **Nothing**
-  (a blank option, so the whole One of can be left out); closing the menu adds nothing.
-- Every option of a One of has a red × at its end that removes the whole option (removing the last one removes the
-  One of); when the option holds more than one piece it asks first, in the page (Keep / Remove; Escape keeps it). An empty ("nothing") option has one too.
-- **Groups** treat several pieces as one, so they can be made optional or repeated together (e.g. `(?:-[0-9]{2})?`).
-  Shift+click a second piece to select the run between them (on the same track), then **Group them**; or use
-  **Put in a group** on one piece, or add an empty **Group** from a **+**. A group is drawn in a teal frame with its own
-  **+** points; **Ungroup** puts its pieces back in line.
+## Licence
 
-Tests: `tests/test_railroad.py` (pytest + Playwright, headless Chromium, the page opened from disk).
+MIT. See [LICENSE](LICENSE).
