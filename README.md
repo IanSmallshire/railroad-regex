@@ -72,7 +72,7 @@ The track runs left to right from **start** to **end**. A value matches if you c
 | Drawn as | Meaning |
 | --- | --- |
 | Blue rounded box | Text, matched exactly |
-| Box: green, blue, or teal | Characters: green for letters, blue for digits, teal (between the two) for both |
+| Box: green, cyan, or sea green | Characters: green for letters, cyan for digits, sea green (between the two) for both |
 | Dashed red box | Any character except those listed |
 | Purple "one of" frame | Choose one of the options, each on its own track |
 | Teal "group" frame | Pieces treated as one; "saved as *name*" when it captures |
@@ -127,6 +127,10 @@ match highlights it in the diagram.
   option or "nothing", put it in a group, select it, or delete it. **Convert to characters** is also in the Selected
   piece pane. The characters are the kinds in its options, and the length runs from its shortest option to its
   longest, so `(?:6|65|7)` becomes `[0-9]{1,2}`.
+- **Covered options:** **edit ▾ → Check for covered options** marks with an orange **!** each fixed-text option
+  that another option of the same one of already matches (hover it to see which). Click a mark to remove that
+  option, or use **Remove the covered options**. When only one option is left, its pieces go back in line. The
+  Selected piece pane notes covered options too.
 - **Merge into characters:** Shift+click to select adjacent pieces, then press **Merge into characters**. Their
   kinds are combined and their lengths added, so `[a-z]{2}[0-9]{2}` becomes `[a-z0-9]{4}`. This works for text,
   characters, and plain groups or one ofs made of those.

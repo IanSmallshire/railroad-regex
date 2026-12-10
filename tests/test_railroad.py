@@ -1452,3 +1452,49 @@ def test_adjacent_pieces_merge_into_characters(rr):
 def test_the_edit_button_is_not_exported(rr):
     decode(rr, r"(?:ab|cd)")
     assert all("edit ▾" not in p for p in rr.evaluate("RR.ui.exportSvg(1000, 0)")["pages"])
+
+
+# --- options another option already covers ---------------------------------------------------------------------
+
+COVERED = r"^(?:this-[a-z]{2}-[a-z0-9]{3,6}-fd-[0-9]{4}|this-jg-dit8-fd-7543|this-yj-5dug-fd-9467)$"
+
+
+@pytest.mark.parametrize("source, covered", [
+    (COVERED, [[1, [0]], [2, [0]]]),
+    (r"(?:ab|ab|a[a-z])", [[0, [2]], [1, [0, 2]]]),
+    (r"(?:abc|x+)", []),
+    (r"(?:aa|a{2})", [[1, [0]]]),
+    (r"(?:ab|cd)", []),
+])
+def test_which_options_another_option_covers(rr, source, covered):
+    got = call(rr, """(() => { const c = []; RR.walk(RR.parse(args[0]).pattern.items, (n) => { if (n.type === "choice") c.push(n); });
+        return RR.coveredOptions(c[0]).map((x) => [x.index, x.by]); })()""", source)
+    assert got == covered
+
+
+def test_covered_options_are_marked_and_can_be_removed(rr):
+    decode(rr, COVERED)
+    expect(rr.get_by_test_id("rr-covered")).to_have_count(0)            # only when asked
+    rr.get_by_test_id("rr-choice-edit").click()
+    expect(rr.get_by_test_id("rr-choice-menu-check")).to_contain_text("2 fixed-text options")
+    rr.get_by_test_id("rr-choice-menu-check").click()
+    marks = rr.get_by_test_id("rr-covered")
+    expect(marks).to_have_count(2)
+    assert "matched by option 1" in marks.first.locator("title").text_content()
+    marks.first.click()
+    rr.get_by_test_id("rr-covered-remove").click()
+    expect(rr.get_by_test_id("rr-covered")).to_have_count(1)
+    rr.get_by_test_id("rr-choice-edit").click()
+    rr.get_by_test_id("rr-choice-menu-remove-covered").click()       # the last one: the one of goes
+    expect(rr.get_by_test_id("rr-choice")).to_have_count(0)
+    expect(rr.get_by_test_id("rr-regex")).to_have_text("^this-[a-z]{2}-[a-z0-9]{3,6}-fd-[0-9]{4}$")
+    rr.locator("#rr-undo").click()
+    expect(rr.get_by_test_id("rr-choice")).to_have_count(1)
+
+
+def test_the_piece_pane_notes_covered_options(rr):
+    decode(rr, COVERED)
+    rr.get_by_test_id("rr-choice").locator("text").first.click()
+    notes = rr.get_by_test_id("rr-covered-note")
+    expect(notes).to_have_count(2)
+    expect(notes.first).to_contain_text("also matched by option 1")

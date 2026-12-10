@@ -581,6 +581,35 @@
     return { set, min: r.min, max: r.max };
   };
 
+  /** The text an option always matches, if it is only text (repeated a fixed number of times); else null. */
+  function staticText(option) {
+    if (!option.length || !option.every((n) => n.type === "text" && n.min === n.max && n.max !== null)) return null;
+    return option.map((n) => n.text.repeat(n.min)).join("");
+  }
+
+  /** Options of a one of that only ever match a fixed text which another option matches too, so they add nothing:
+      [{ index, text, by: [indexes of the options that match it] }]. Of two options with the same text, the later is
+      the one covered; removing every option listed leaves what the one of matches unchanged. */
+  RR.coveredOptions = function (choice) {
+    const res = choice.options.map((o, j) => {
+      if (!o.length) return null;
+      try { return new RegExp(`^(?:${RR.toRegexBody(o)})$`); } catch (_) { return null; }
+    });
+    const texts = choice.options.map(staticText);
+    const out = [];
+    texts.forEach((t, i) => {
+      if (t === null) return;
+      const by = [];
+      choice.options.forEach((o, j) => {
+        if (j === i || !res[j]) return;
+        if (texts[j] === t && j > i) return; // the same text again: the earlier one stays
+        if (res[j].test(t)) by.push(j);
+      });
+      if (by.length) out.push({ index: i, text: t, by });
+    });
+    return out;
+  };
+
   /** The Characters piece a run of pieces becomes (see charsSpan), their comments kept; null if it cannot. */
   RR.toChars = function (nodes) {
     const r = RR.charsSpan(nodes);

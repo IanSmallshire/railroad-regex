@@ -168,6 +168,9 @@
     };
   }
 
+  // one ofs whose options covered by another option are marked (with "!"), by id: asked for from their edit menu
+  const marked = new Set();
+
   // per render: capture numbers, and the groups a "same text again" piece points at
   let nums = new Map(), linked = new Set();
   const refLabel = (n) => {
@@ -295,7 +298,10 @@
     const addW = textWidth("+ option", SANS) + PAD * 2;
     const add = { w: addW, up: 10, down: 10 };
     const editW = 40, tabW = textWidth("one of ▾", "600 11px system-ui, sans-serif") + 8;
-    const W = Math.max(addW, tabW + editW + 12 - 2 * ARC, ...branches.map((b) => b.w + (b.empty ? 0 : XW))); // filled branches get a red × at their end
+    // marking options another option covers: a "!" after each one so marked
+    const covered = marked.has(n.id) ? new Map(RR.coveredOptions(n).map((c) => [c.index, c])) : new Map();
+    const MW = covered.size ? 24 : 0;
+    const W = Math.max(addW, tabW + editW + 12 - 2 * ARC, ...branches.map((b) => b.w + MW + (b.empty ? 0 : XW))); // filled branches get a red × at their end
     const offsets = [0];
     for (let i = 1; i < branches.length; i++) offsets.push(offsets[i - 1] + branches[i - 1].down + VGAP + branches[i].up);
     const last = branches[branches.length - 1];
@@ -327,6 +333,15 @@
           b.render(L, x + 2 * ARC, yi);
           line(L, x + 2 * ARC + b.w, yi, right - 2 * ARC);
           if (!b.empty) removeOptionButton(L, right - 2 * ARC - XW / 2, yi, n, n.options[i], false);
+          const cov = covered.get(i);
+          if (cov) {
+            const mx = x + 2 * ARC + b.w + MW / 2, why = coveredWords(n, cov);
+            const open = (e) => { e.stopPropagation(); openCoveredMenu(n, n.options[i], cov, e.currentTarget); };
+            L.plus.append(s("g", { class: "rr-covered", transform: `translate(${mx} ${yi})`, role: "button", tabindex: "0",
+              "aria-label": why, "data-testid": "rr-covered", "data-option": i,
+              onclick: open, onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(e); } } },
+            s("title", {}, `${why} Click to remove it.`), s("circle", { r: 8 }), s("text", { y: 4 }, "!")));
+          }
           if (i === 0) line(L, right - 2 * ARC, y, right);
           else L.lines.append(s("path", { class: "rr-track", d: `M${right - 2 * ARC} ${yi}Q${right - ARC} ${yi} ${right - ARC} ${yi - ARC}V${y + ARC}Q${right - ARC} ${y} ${right} ${y}` }));
         });
@@ -982,6 +997,57 @@
     select(c.id);
   }
 
+  /** "Option 2 (this-jg-dit8-fd-7543) is matched by option 1 too, so it adds nothing." */
+  function coveredWords(n, cov) {
+    const by = cov.by.map((j) => `option ${j + 1}`).join(" and ");
+    return `Option ${cov.index + 1} (“${cov.text}”) is matched by ${by} too, so it adds nothing.`;
+  }
+
+  /** Remove the options a one of has that others cover (one undo step). */
+  function removeCovered(n) {
+    dropOptions(n, RR.coveredOptions(n).map((c) => n.options[c.index]));
+  }
+
+  /** Remove these options of a one of (one undo step). With one option left (and the one of not optional or
+      repeated), there is nothing to choose between: its pieces go back in line. */
+  function dropOptions(n, lists) {
+    if (!lists.length) return;
+    const where = RR.find(pattern.items, n.id);
+    let keep = n.options.filter((o) => !lists.includes(o));
+    const unwrap = where && keep.length === 1 && keep[0].length && n.min === 1 && n.max === 1 && !n.note;
+    change(() => { if (unwrap) where.list.splice(where.index, 1, ...keep[0]); else n.options = keep; });
+    if (unwrap) { marked.delete(n.id); select(null); } else select(n.id);
+  }
+
+  /** The edit menu's items for checking which fixed-text options another option already matches. */
+  function coveredItems(n, item) {
+    const found = RR.coveredOptions(n);
+    if (marked.has(n.id)) return [
+      item("Stop marking covered options", "take the ! marks off", () => { marked.delete(n.id); render(); }, "rr-choice-menu-check"),
+      ...(found.length ? [item(`Remove the ${found.length} covered option${found.length > 1 ? "s" : ""}`, "what the one of matches stays the same",
+        () => removeCovered(n), "rr-choice-menu-remove-covered")] : [])];
+    return [item("Check for covered options", found.length
+      ? `${found.length} fixed-text option${found.length > 1 ? "s are" : " is"} matched by another option too: mark ${found.length > 1 ? "them" : "it"} with !`
+      : "fixed-text options another option matches too: none here", () => { marked.add(n.id); render(); }, "rr-choice-menu-check")];
+  }
+
+  /** The menu of a "!" mark: remove the covered option, or keep it. */
+  function openCoveredMenu(n, list, cov, anchor) {
+    closeMenu();
+    const menu = h("div", { class: "rr-menu", role: "menu", "data-testid": "rr-covered-menu" },
+      h("div", { class: "rr-menu-title" }, coveredWords(n, cov)),
+      h("button", { type: "button", role: "menuitem", "data-testid": "rr-covered-remove",
+        onclick: () => { closeMenu(); dropOptions(n, [list]); } },
+      h("span", { class: "rr-menu-words" }, h("strong", {}, "Remove this option"), h("span", {}, "what the one of matches stays the same"))),
+      h("button", { type: "button", role: "menuitem", onclick: () => closeMenu() },
+        h("span", { class: "rr-menu-words" }, h("strong", {}, "Keep it"), h("span", {}, "for example, to show it as an example"))));
+    document.body.append(menu);
+    position(menu, anchor.getBoundingClientRect());
+    menu.querySelector("button").focus();
+    els.menu = menu;
+    els.menuAnchor = anchor;
+  }
+
   /** The "edit ▾" menu of a one of. */
   function openChoiceMenu(n, anchor) {
     closeMenu();
@@ -993,6 +1059,7 @@
       h("div", { class: "rr-menu-title" }, "One of"),
       item("Convert to characters", c ? `${RR.toRegexBody([c])}: ${RR.describeNode(c)}` : charsHint([n], ""),
         () => { const w = where(); if (w) toChars(w.list, w.index, 1); }, "rr-choice-menu-chars", !c),
+      ...coveredItems(n, item),
       item("Add an option", "another branch, starting with a piece you pick", () => addOption(n, anchor), "rr-choice-menu-add"),
       item("Add “nothing”", "so the whole one of can be left out", () => { change(() => n.options.push([])); select(n.id); }, "rr-choice-menu-nothing"),
       item("Put in a group", "to repeat it or name it with pieces around it", () => { select(n.id); groupSelection(); }, "rr-choice-menu-group"),
@@ -1281,7 +1348,9 @@
     } else {
       body.push(h("div", { class: "rr-field" }, h("label", {}, "Options"),
         h("ol", { class: "rr-options" }, n.options.map((o, i) => h("li", {},
-          h("span", {}, RR.describe(o) || "nothing (so it can be left out)"),
+          h("span", {}, RR.describe(o) || "nothing (so it can be left out)",
+            ...RR.coveredOptions(n).filter((c) => c.index === i).map((c) => h("span", { class: "rr-covered-note", "data-testid": "rr-covered-note",
+              title: coveredWords(n, c) }, ` ! also matched by option ${c.by.map((j) => j + 1).join(", ")}`))),
           h("button", { type: "button", class: "rr-small", title: "Remove this option", "data-testid": "rr-remove-option",
             onclick: () => removeOption(n, o, () => openEditor(false)) }, "✕")))),
         h("div", { class: "rr-row" },
@@ -1479,7 +1548,7 @@
       can be. Standalone SVG text for each page: no buttons, the styles written on each element. */
   function exportSvg(maxWidth, pageH) {
     const { svg, width, height, lay } = drawDiagram(maxWidth, 1);
-    svg.querySelectorAll(".rr-plus, .rr-add-option, .rr-remove-option, .rr-choice-edit, .rr-ghost").forEach((e) => e.remove()); // the editing controls
+    svg.querySelectorAll(".rr-plus, .rr-add-option, .rr-remove-option, .rr-choice-edit, .rr-covered, .rr-ghost").forEach((e) => e.remove()); // the editing controls
     // the page's styles, written on each element (a file has no style sheet): drawn in a hidden canvas to read them
     const host = h("div", { class: "rr-canvas", style: "position:fixed;left:-99999px;top:0;visibility:hidden" });
     host.append(svg); document.body.append(host);

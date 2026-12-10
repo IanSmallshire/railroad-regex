@@ -1,7 +1,7 @@
 :root {
   --bg: #1e1f22; --panel: #2b2d30; --raised: #393b40; --fg: #dfe1e5; --muted: #9da0a8; --border: #43454a;
   --track: #8c8f96; --ghost: #5a5d63; --accent: #3574f0;
-  --text: #3574f0; --chars: #3fb950; --letters: #3fb950; --digits: #2f9bd6; --alnum: #36aa94; --any: #d29922; --choice: #a371f7; --group: #2aacb8; --danger: #e5534b; --look: #db6d28; --raw: #8b949e; --link: #db61a2; --comment: #8fb573;
+  --text: #3574f0; --chars: #3fb950; --letters: #3fb950; --digits: #0aa7b5; --alnum: #25b07c; --any: #d29922; --choice: #a371f7; --group: #2aacb8; --danger: #e5534b; --look: #db6d28; --raw: #8b949e; --link: #db61a2; --comment: #8fb573;
   --fill: 0.16;
   --piece-h: 34rem; /* the selected-piece pane: as tall as its tallest content (a named group, measured: 405px) */
   color-scheme: dark;
@@ -322,3 +322,9 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
 .rr-choice-edit text { fill: var(--choice); font-size: 10px; font-weight: 600; text-anchor: middle; }
 .rr-choice-edit:hover rect, .rr-choice-edit:focus rect { fill: color-mix(in srgb, var(--choice) 18%, var(--panel)); }
 .rr-menu button[disabled] { opacity: 0.55; cursor: default; }
+/* "!" on an option another option already covers */
+.rr-covered { cursor: pointer; }
+.rr-covered circle { fill: var(--any); stroke: var(--panel); stroke-width: 1.5; }
+.rr-covered text { fill: #fff; font: 700 12px system-ui, sans-serif; text-anchor: middle; }
+.rr-covered:hover circle, .rr-covered:focus circle { filter: drop-shadow(0 0 3px var(--any)); }
+.rr-covered-note { color: var(--any); font-weight: 600; }
