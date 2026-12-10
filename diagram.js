@@ -646,6 +646,15 @@
     els.mapOn.addEventListener("change", () => updateMap());
     // a menu sits on the page: when the diagram moves under it, it follows (or closes)
     c.addEventListener("scroll", () => { followMenu(); updateMap(); }, { passive: true });
+    // right-click (or the menu key) on a piece or a frame: what can be done with it
+    c.addEventListener("contextmenu", (e) => {
+      const el = e.target.closest && e.target.closest("[data-id]");
+      if (!el || !c.contains(el)) return; // the background: the browser's own menu
+      e.preventDefault();
+      const b = el.getBoundingClientRect();
+      const keyed = e.clientX === 0 && e.clientY === 0;
+      openContextMenu(el.dataset.id, keyed ? b : { left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY - 6 });
+    });
     // Ctrl+wheel (and a trackpad pinch) zooms around the pointer
     c.addEventListener("wheel", (e) => {
       if (!e.ctrlKey) return;
@@ -974,10 +983,22 @@
   const mini = (kind, label) => h("span", { class: `rr-mini rr-mini-${kind}` }, label);
 
   /** A button showing a small example of what it does, with a short caption; `name` is its accessible name. */
-  function iconButton(testid, name, title, onclick, example, caption) {
-    return h("button", { type: "button", class: "rr-small rr-icon-btn", "data-testid": testid, "aria-label": name, title: `${name}: ${title}`, onclick },
-      h("span", { class: "rr-mini-row" }, ...example), h("span", { class: "rr-icon-caption" }, caption));
+  function iconButton(testid, name, title, onclick, example, caption, extra) {
+    // example: [pieces] in a row, or { before, after }: stacked, before over after, which saves width
+    const pic = Array.isArray(example) ? [h("span", { class: "rr-mini-row" }, ...example)]
+      : [h("span", { class: "rr-mini-row" }, ...example.before), h("span", { class: "rr-mini-down" }, "↓"), h("span", { class: "rr-mini-row" }, ...example.after)];
+    return h("button", Object.assign({ type: "button", class: `rr-small rr-icon-btn${Array.isArray(example) ? "" : " rr-icon-stack"}`, "data-testid": testid,
+      "aria-label": name, title: `${name}: ${title}`, onclick }, extra || {}), ...pic, h("span", { class: "rr-icon-caption" }, caption));
   }
+
+  // the stacked examples of the actions on pieces
+  const ICONS = {
+    group: () => ({ before: [mini("text", "ab"), mini("text", "cd")], after: [h("span", { class: "rr-mini-group" }, mini("text", "ab"), mini("text", "cd"))] }),
+    ungroup: () => ({ before: [h("span", { class: "rr-mini-group" }, mini("text", "ab"), mini("text", "cd"))], after: [mini("text", "ab"), mini("text", "cd")] }),
+    del: (two) => ({ before: [h("span", { class: "rr-mini-struck" }, mini("text", "ab"), two ? mini("text", "cd") : null)], after: [h("span", { class: "rr-mini-track" })] }),
+    text: () => ({ before: [mini("text", "ab"), mini("text", "cd")], after: [mini("text", "abcd")] }),
+    chars: () => ({ before: [mini("letters", "a–z"), mini("digits", "0–9")], after: [mini("alnum", "a–z0–9")] }),
+  };
 
   /** The Text piece's Split and Convert to characters buttons follow what is typed. */
   function updateTextActions(n) {
@@ -1065,12 +1086,69 @@
     els.menuAnchor = anchor;
   }
 
+  /** One entry of a menu: a label in bold over a few words on what it does. */
+  const item = (label, words, act, testid, disabled) => h("button", { type: "button", role: "menuitem", "data-testid": testid, disabled: !!disabled,
+    onclick: () => { closeMenu(); act(); } }, h("span", { class: "rr-menu-words" }, h("strong", {}, label), words ? h("span", {}, words) : null));
+
+  /** Show a menu under `rect` (default: the anchor's), following `anchor` as the view moves. */
+  function showMenu(menu, anchor, rect) {
+    document.body.append(menu);
+    position(menu, rect || anchor.getBoundingClientRect());
+    const first = menu.querySelector("button:not([disabled])");
+    if (first) first.focus();
+    els.menu = menu;
+    els.menuAnchor = anchor;
+  }
+
+  /** The right-click menu of a piece (or of the Shift+click run it is in), at `rect` (the pointer). */
+  function openContextMenu(id, rect) {
+    closeMenu();
+    const anchorFor = () => els.diagram.querySelector(`[data-id="${id}"]`) || els.diagram; // after a render: the piece drawn again
+    const r = rangeAt();
+    if (r && range.includes(id)) {
+      const t = RR.mergeText(r.nodes), c = RR.toChars(r.nodes);
+      showMenu(h("div", { class: "rr-menu", role: "menu", "data-testid": "rr-context-menu" },
+        h("div", { class: "rr-menu-title" }, `${r.count} pieces`),
+        item("Group them", "one piece, to make optional or repeat together", groupSelection, "rr-ctx-group"),
+        item("Merge into text", t ? `“${t.text}”` : "only text, each a fixed number of times", () => mergeText(r.list, r.index, r.count), "rr-ctx-merge-text", !t),
+        item("Merge into characters", c ? `${RR.toRegexBody([c])}: ${RR.describeNode(c)}` : "not possible for these pieces", () => toChars(r.list, r.index, r.count), "rr-ctx-merge-chars", !c),
+        item("Copy as regex", RR.toRegexBody(r.nodes), () => copyText(RR.toRegexBody(r.nodes)), "rr-ctx-copy"),
+        item("Delete them", "", removeRange, "rr-ctx-delete")), anchorFor(), rect);
+      return;
+    }
+    if (selected !== id || range.length) select(id);
+    const at = RR.find(pattern.items, id);
+    if (!at) return;
+    const n = at.node, items = [];
+    const titles = { text: "Text", chars: "Characters", any: "Any character", choice: "One of", group: n.look ? "Check" : "Group", raw: "Regex", edge: "Start / end", ref: "Same text again" };
+    if (n.type === "text") {
+      const breaks = RR.textBreaks(n.text);
+      items.push(item("Convert to characters", n.text ? RR.toRegexBody([RR.textToChars(n)]) : "type some text first", () => textToChars(n), "rr-ctx-chars", !n.text),
+        item("Split into parts", breaks.length ? "between letters, digits and other characters" : "it is all one kind", () => splitText(n, breaks), "rr-ctx-split", !breaks.length));
+    }
+    if (n.type === "choice") {
+      const c = RR.toChars([n]);
+      items.push(item("Convert to characters", c ? RR.toRegexBody([c]) : "not possible for these options", () => toChars(at.list, at.index, 1), "rr-ctx-chars", !c),
+        ...coveredItems(n, item), item("Add an option", "", () => addOption(n, anchorFor()), "rr-ctx-add-option"));
+    }
+    if (!RR.fixed(n)) {
+      if (n.min === 1 && n.max === 1) items.push(item("Make optional", "it can be left out", () => change(() => Object.assign(n, { min: 0, max: 1 })), "rr-ctx-optional"),
+        item("Repeat it", "once or more", () => change(() => Object.assign(n, { min: 1, max: null })), "rr-ctx-repeat"));
+      else items.push(item("Just once", "not optional, not repeated", () => change(() => { Object.assign(n, { min: 1, max: 1 }); delete n.lazy; }), "rr-ctx-once"));
+    }
+    items.push(n.type === "group" ? item("Ungroup", "its pieces back in line", ungroup, "rr-ctx-ungroup") : item("Put in a group", "", groupSelection, "rr-ctx-group"),
+      item(n.note ? "Edit the comment" : "Add a comment", "shown over the piece", () => { const t = els.editor.querySelector("#rr-note"); if (t) t.focus(); }, "rr-ctx-comment"),
+      item("Copy as regex", RR.nodeRegex(n) || "(nothing)", () => copyText(RR.nodeRegex(n)), "rr-ctx-copy"),
+      item("Delete", "", removeSelected, "rr-ctx-delete"));
+    showMenu(h("div", { class: "rr-menu", role: "menu", "data-testid": "rr-context-menu" }, h("div", { class: "rr-menu-title" }, titles[n.type]), ...items), anchorFor(), rect);
+  }
+
+  async function copyText(t) { try { await navigator.clipboard.writeText(t); } catch (_) { /* no clipboard here */ } }
+
   /** The "edit ▾" menu of a one of. */
   function openChoiceMenu(n, anchor) {
     closeMenu();
     const where = () => RR.find(pattern.items, n.id);
-    const item = (label, words, act, testid, disabled) => h("button", { type: "button", role: "menuitem", "data-testid": testid, disabled: !!disabled,
-      onclick: () => { closeMenu(); act(); } }, h("span", { class: "rr-menu-words" }, h("strong", {}, label), h("span", {}, words)));
     const c = RR.toChars([n]);
     const menu = h("div", { class: "rr-menu rr-choice-menu", role: "menu", "data-testid": "rr-choice-menu" },
       h("div", { class: "rr-menu-title" }, "One of"),
@@ -1082,12 +1160,7 @@
       item("Put in a group", "to repeat it or name it with pieces around it", () => { select(n.id); groupSelection(); }, "rr-choice-menu-group"),
       item("Select it", "to change it in the Selected piece pane", () => select(n.id), "rr-choice-menu-select"),
       item("Delete", "the whole one of", () => { const w = where(); if (w) { change(() => w.list.splice(w.index, 1)); select(null); } }, "rr-choice-menu-delete"));
-    document.body.append(menu);
-    position(menu, anchor.getBoundingClientRect());
-    const first = menu.querySelector("button:not([disabled])");
-    if (first) first.focus();
-    els.menu = menu;
-    els.menuAnchor = anchor;
+    showMenu(menu, anchor);
   }
 
   function textToChars(n) {
@@ -1278,20 +1351,16 @@
           h("p", { class: "rr-hint" }, "Group them to make them optional or repeat them together. Shift+click another piece to change the run."),
           RR.mergeText(r.nodes) ? h("p", { class: "rr-hint", "data-testid": "rr-merge-text-hint" }, `Merge into text: “${RR.mergeText(r.nodes).text}”.`) : null,
           h("p", { class: "rr-hint", "data-testid": "rr-merge-hint" }, charsHint(r.nodes, "Merge into characters:")),
-          h("div", { class: "rr-field" }, h("label", {}, "Merge"), h("div", { class: "rr-row" },
-          Object.assign(iconButton("rr-merge-text", "Merge into text", RR.mergeText(r.nodes)
-              ? `one text piece, “${RR.mergeText(r.nodes).text}”` : "only text pieces, each a fixed number of times, can be merged into text",
-            () => mergeText(r.list, r.index, r.count), [mini("text", "ab"), mini("text", "cd"), h("span", { class: "rr-mini-arrow" }, "→"), mini("text", "abcd")], "into text"),
-            { disabled: !RR.mergeText(r.nodes) }),
-          Object.assign(iconButton("rr-merge-chars", "Merge into characters", charsHint(r.nodes, "merge them into"),
-            () => toChars(r.list, r.index, r.count), [mini("letters", "a–z"), mini("digits", "0–9"), h("span", { class: "rr-mini-arrow" }, "→"), mini("alnum", "a–z0–9")], "into characters"),
-            { disabled: !RR.charsSpan(r.nodes) }))),
           h("div", { class: "rr-field" }, h("label", {}, "As regex"), h("code", { class: "rr-frag" }, RR.toRegexBody(r.nodes) || "(nothing)"))),
-        h("div", { class: "rr-row rr-actions" },
-          h("button", { type: "button", class: "rr-small", "data-testid": "rr-group-them", onclick: groupSelection }, "Group them"),
-
+        h("div", { class: "rr-row rr-actions rr-icon-actions" },
+          iconButton("rr-group-them", "Group them", "make them one piece, to make optional or repeat together", groupSelection, ICONS.group(), "group"),
+          iconButton("rr-merge-text", "Merge into text", RR.mergeText(r.nodes)
+              ? `one text piece, “${RR.mergeText(r.nodes).text}”` : "only text pieces, each a fixed number of times, can be merged into text",
+            () => mergeText(r.list, r.index, r.count), ICONS.text(), "into text", { disabled: !RR.mergeText(r.nodes) }),
+          iconButton("rr-merge-chars", "Merge into characters", charsHint(r.nodes, "merge them into"),
+            () => toChars(r.list, r.index, r.count), ICONS.chars(), "into characters", { disabled: !RR.charsSpan(r.nodes) }),
           h("span", { class: "rr-spacer" }),
-          h("button", { type: "button", class: "rr-small rr-danger", "data-testid": "rr-delete", onclick: removeRange }, "Delete them")));
+          iconButton("rr-delete", "Delete them", "remove these pieces", removeRange, ICONS.del(true), "delete", { class: "rr-small rr-icon-btn rr-icon-stack rr-danger" })));
       return;
     }
     const at = selected && RR.find(pattern.items, selected);
@@ -1406,10 +1475,10 @@
         h("button", { type: "button", class: "rr-small", title: "Move left", disabled: at.index === 0, onclick: () => move(-1) }, "← Move"),
         h("button", { type: "button", class: "rr-small", title: "Move right", disabled: at.index === at.list.length - 1, onclick: () => move(1) }, "Move →"),
         n.type === "group"
-          ? h("button", { type: "button", class: "rr-small", "data-testid": "rr-ungroup", title: "Put its pieces back in line", onclick: ungroup }, "Ungroup")
-          : h("button", { type: "button", class: "rr-small", "data-testid": "rr-group-them", title: "Put this piece in a group (Shift+click another piece to group several)", onclick: groupSelection }, "Put in a group"),
+          ? iconButton("rr-ungroup", "Ungroup", "put its pieces back in line", ungroup, ICONS.ungroup(), "ungroup")
+          : iconButton("rr-group-them", "Put in a group", "Shift+click another piece to group several", groupSelection, ICONS.group(), "group"),
         h("span", { class: "rr-spacer" }),
-        h("button", { type: "button", class: "rr-small rr-danger", "data-testid": "rr-delete", onclick: removeSelected }, "Delete")));
+        iconButton("rr-delete", "Delete", "remove this piece", removeSelected, ICONS.del(false), "delete", { class: "rr-small rr-icon-btn rr-icon-stack rr-danger" })));
     // only a Text piece takes the cursor: for others, keys like Delete should act on the piece
     if (n.type === "text") updateTextActions(n);
     const first = n.type === "text" ? els.editor.querySelector("#rr-text") : null;

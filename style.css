@@ -3,7 +3,7 @@
   --track: #8c8f96; --ghost: #5a5d63; --accent: #3574f0;
   --text: #3574f0; --chars: #3fb950; --letters: #3fb950; --digits: #0aa7b5; --alnum: #25b07c; --any: #d29922; --choice: #a371f7; --group: #2aacb8; --danger: #e5534b; --look: #db6d28; --raw: #8b949e; --link: #db61a2; --comment: #8fb573;
   --fill: 0.16;
-  --piece-h: 34rem; /* the selected-piece pane: as tall as its tallest content (a named group, measured: 405px) */
+  --piece-h: 39rem; /* the selected-piece pane: as tall as its tallest content (a named group with a range, and the icon row) */
   color-scheme: dark;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px;
 }
@@ -341,3 +341,13 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
 .rr-icon-btn:disabled .rr-mini { opacity: 0.5; }
 .rr-mini-letters { border-color: var(--letters); border-radius: 3px; background: color-mix(in srgb, var(--letters) 12%, var(--panel)); font-family: system-ui, sans-serif; }
 .rr-mini-digits { border-color: var(--digits); border-radius: 3px; background: color-mix(in srgb, var(--digits) 12%, var(--panel)); font-family: system-ui, sans-serif; }
+/* stacked examples: before, an arrow down, after; bigger */
+.rr-icon-stack { gap: 0.1rem; padding: 0.35rem 0.4rem 0.25rem; min-width: 4.2rem; }
+.rr-icon-stack .rr-mini { font-size: 11.5px; padding: 2px 4px; }
+.rr-mini-down { font-size: 11px; line-height: 1; color: var(--muted); }
+.rr-icon-actions { align-items: flex-end; gap: 0.3rem; }
+.rr-mini-group { display: inline-flex; gap: 2px; padding: 2px; border: 1.5px dashed var(--group); border-radius: 4px; background: color-mix(in srgb, var(--group) 10%, transparent); }
+.rr-mini-struck { display: inline-flex; gap: 2px; position: relative; opacity: 0.75; }
+.rr-mini-struck::after { content: ""; position: absolute; left: -2px; right: -2px; top: 50%; border-top: 2px solid var(--danger); transform: rotate(-12deg); }
+.rr-mini-track { display: inline-block; width: 2.4rem; height: 0; border-top: 2px solid var(--muted); margin: 0.45rem 0; }
+.rr-icon-btn.rr-danger .rr-icon-caption { color: var(--danger); }

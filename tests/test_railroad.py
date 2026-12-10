@@ -1536,3 +1536,49 @@ def test_merge_into_text_is_off_for_characters(rr):
     node(rr, "0–9").click(modifiers=["Shift"])
     expect(rr.get_by_test_id("rr-merge-text")).to_be_disabled()
     expect(rr.get_by_test_id("rr-merge-chars")).to_be_enabled()
+
+
+# --- the action icons and the right-click menu ------------------------------------------------------------------
+
+def test_group_merge_and_delete_are_stacked_icons_in_the_action_row(rr):
+    decode(rr, "loc-01")
+    node(rr, "loc-01").click()
+    rr.get_by_test_id("rr-split-parts").click()
+    node(rr, "loc").click()
+    node(rr, "01").click(modifiers=["Shift"])
+    row = rr.locator(".rr-actions")
+    for testid in ["rr-group-them", "rr-merge-text", "rr-merge-chars", "rr-delete"]:
+        b = row.get_by_test_id(testid)
+        expect(b).to_have_class(re.compile("rr-icon-stack"))
+        expect(b.locator(".rr-mini-down")).to_have_count(1)
+
+
+def test_right_click_a_piece_for_its_menu(rr):
+    decode(rr, "loc-01x")
+    node(rr, "loc-01x").click(button="right")
+    menu = rr.get_by_test_id("rr-context-menu")
+    expect(menu).to_be_visible()
+    expect(rr.get_by_test_id("rr-text")).to_have_value("loc-01x")        # it is selected too
+    rr.get_by_test_id("rr-ctx-optional").click()
+    expect(rr.get_by_test_id("rr-regex")).to_have_text("(?:loc-01x)?")
+    node(rr, "loc-01x").click(button="right")
+    rr.get_by_test_id("rr-ctx-chars").click()
+    expect(rr.get_by_test_id("rr-regex")).to_have_text("[a-z0-9-]{0,7}")
+
+
+def test_right_click_a_run_offers_merging(rr):
+    decode(rr, "[a-z]{2}[0-9]{2}x")
+    node(rr, "a–z").click()
+    node(rr, "0–9").click(modifiers=["Shift"])
+    node(rr, "0–9").click(button="right")
+    expect(rr.get_by_test_id("rr-ctx-merge-text")).to_be_disabled()
+    rr.get_by_test_id("rr-ctx-merge-chars").click()
+    expect(rr.get_by_test_id("rr-regex")).to_have_text("[a-z0-9]{4}x")
+
+
+def test_right_click_a_one_of_frame(rr):
+    decode(rr, r"x(?:ab|cd)")
+    rr.get_by_test_id("rr-choice").locator("rect").first.click(button="right", position={"x": 6, "y": 30})
+    expect(rr.get_by_test_id("rr-context-menu")).to_contain_text("One of")
+    rr.get_by_test_id("rr-ctx-chars").click()
+    expect(rr.get_by_test_id("rr-regex")).to_have_text("x[a-z]{2}")
