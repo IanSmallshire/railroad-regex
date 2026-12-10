@@ -328,3 +328,16 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
 .rr-covered text { fill: #fff; font: 700 12px system-ui, sans-serif; text-anchor: middle; }
 .rr-covered:hover circle, .rr-covered:focus circle { filter: drop-shadow(0 0 3px var(--any)); }
 .rr-covered-note { color: var(--any); font-weight: 600; }
+/* buttons with a small example of what they do */
+.rr-icon-btn { display: inline-flex; flex-direction: column; align-items: center; gap: 0.2rem; padding: 0.3rem 0.3rem 0.2rem; }
+.rr-row:has(> .rr-icon-btn) { gap: 0.25rem; flex-wrap: nowrap; }
+.rr-mini-row { display: inline-flex; align-items: center; gap: 2px; }
+.rr-mini { font: 10px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; padding: 2px 3px; border: 1.5px solid; white-space: nowrap; }
+.rr-mini-text { border-color: var(--text); border-radius: 7px; background: color-mix(in srgb, var(--text) 12%, var(--panel)); }
+.rr-mini-alnum { border-color: var(--alnum); border-radius: 3px; background: color-mix(in srgb, var(--alnum) 12%, var(--panel)); font-family: system-ui, sans-serif; }
+.rr-mini-caret { width: 2px; height: 14px; background: var(--danger); border-radius: 1px; margin: 0 1px; }
+.rr-mini-arrow, .rr-mini-times { font-size: 10px; color: var(--muted); }
+.rr-icon-caption { font-size: 0.68rem; color: var(--muted); }
+.rr-icon-btn:disabled .rr-mini { opacity: 0.5; }
+.rr-mini-letters { border-color: var(--letters); border-radius: 3px; background: color-mix(in srgb, var(--letters) 12%, var(--panel)); font-family: system-ui, sans-serif; }
+.rr-mini-digits { border-color: var(--digits); border-radius: 3px; background: color-mix(in srgb, var(--digits) 12%, var(--panel)); font-family: system-ui, sans-serif; }

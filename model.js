@@ -610,6 +610,16 @@
     return out;
   };
 
+  /** A run of text pieces, each a fixed number of times, as one text piece ("ab", "c"{2} -> "abcc"), their comments
+      kept; null if any is not text or repeats a varying number of times. */
+  RR.mergeText = function (nodes) {
+    if (nodes.length < 2 || !nodes.every((n) => n.type === "text" && n.min === n.max && n.max !== null)) return null;
+    const t = RR.make("text", { text: nodes.map((n) => n.text.repeat(n.min)).join("") });
+    const notes = nodes.map((n) => n.note).filter(Boolean);
+    if (notes.length) t.note = notes.join("; ");
+    return t;
+  };
+
   /** The Characters piece a run of pieces becomes (see charsSpan), their comments kept; null if it cannot. */
   RR.toChars = function (nodes) {
     const r = RR.charsSpan(nodes);

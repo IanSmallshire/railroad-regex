@@ -337,6 +337,19 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
 .rr-covered text { fill: #fff; font: 700 12px system-ui, sans-serif; text-anchor: middle; }
 .rr-covered:hover circle, .rr-covered:focus circle { filter: drop-shadow(0 0 3px var(--any)); }
 .rr-covered-note { color: var(--any); font-weight: 600; }
+/* buttons with a small example of what they do */
+.rr-icon-btn { display: inline-flex; flex-direction: column; align-items: center; gap: 0.2rem; padding: 0.3rem 0.3rem 0.2rem; }
+.rr-row:has(> .rr-icon-btn) { gap: 0.25rem; flex-wrap: nowrap; }
+.rr-mini-row { display: inline-flex; align-items: center; gap: 2px; }
+.rr-mini { font: 10px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; padding: 2px 3px; border: 1.5px solid; white-space: nowrap; }
+.rr-mini-text { border-color: var(--text); border-radius: 7px; background: color-mix(in srgb, var(--text) 12%, var(--panel)); }
+.rr-mini-alnum { border-color: var(--alnum); border-radius: 3px; background: color-mix(in srgb, var(--alnum) 12%, var(--panel)); font-family: system-ui, sans-serif; }
+.rr-mini-caret { width: 2px; height: 14px; background: var(--danger); border-radius: 1px; margin: 0 1px; }
+.rr-mini-arrow, .rr-mini-times { font-size: 10px; color: var(--muted); }
+.rr-icon-caption { font-size: 0.68rem; color: var(--muted); }
+.rr-icon-btn:disabled .rr-mini { opacity: 0.5; }
+.rr-mini-letters { border-color: var(--letters); border-radius: 3px; background: color-mix(in srgb, var(--letters) 12%, var(--panel)); font-family: system-ui, sans-serif; }
+.rr-mini-digits { border-color: var(--digits); border-radius: 3px; background: color-mix(in srgb, var(--digits) 12%, var(--panel)); font-family: system-ui, sans-serif; }
 
 </style>
   <script>
@@ -950,6 +963,16 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
       if (by.length) out.push({ index: i, text: t, by });
     });
     return out;
+  };
+
+  /** A run of text pieces, each a fixed number of times, as one text piece ("ab", "c"{2} -> "abcc"), their comments
+      kept; null if any is not text or repeats a varying number of times. */
+  RR.mergeText = function (nodes) {
+    if (nodes.length < 2 || !nodes.every((n) => n.type === "text" && n.min === n.max && n.max !== null)) return null;
+    const t = RR.make("text", { text: nodes.map((n) => n.text.repeat(n.min)).join("") });
+    const notes = nodes.map((n) => n.note).filter(Boolean);
+    if (notes.length) t.note = notes.join("; ");
+    return t;
   };
 
   /** The Characters piece a run of pieces becomes (see charsSpan), their comments kept; null if it cannot. */
@@ -2548,6 +2571,15 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
     splitText(n, [a, b], a !== b && a > 0 ? 1 : 0);
   }
 
+  /** A small piece as drawn in the diagram, for the example on a button: "text" (a pill) or "alnum" (characters). */
+  const mini = (kind, label) => h("span", { class: `rr-mini rr-mini-${kind}` }, label);
+
+  /** A button showing a small example of what it does, with a short caption; `name` is its accessible name. */
+  function iconButton(testid, name, title, onclick, example, caption) {
+    return h("button", { type: "button", class: "rr-small rr-icon-btn", "data-testid": testid, "aria-label": name, title: `${name}: ${title}`, onclick },
+      h("span", { class: "rr-mini-row" }, ...example), h("span", { class: "rr-icon-caption" }, caption));
+  }
+
   /** The Text piece's Split and Convert to characters buttons follow what is typed. */
   function updateTextActions(n) {
     const q = (t) => els.editor.querySelector(`[data-testid=${t}]`);
@@ -2565,6 +2597,14 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
     const c = RR.toChars(nodes);
     return c ? `${verb} ${RR.toRegexBody([c])}: ${RR.describeNode(c)}.`
       : "Only text, characters, and plain groups or one ofs of those can become characters (not checks, captures, “not” characters or any character).";
+  }
+
+  /** Replace `count` text pieces of `list` from `index` with the one text they make. */
+  function mergeText(list, index, count) {
+    const t = RR.mergeText(list.slice(index, index + count));
+    if (!t) return;
+    change(() => list.splice(index, count, t));
+    select(t.id);
   }
 
   /** Replace `count` pieces of `list` from `index` with the one Characters piece they could be. */
@@ -2837,12 +2877,20 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
           h("button", { type: "button", class: "rr-close", title: "Deselect (Esc)", onclick: () => select(null) }, "×")),
         h("div", { class: "rr-editor-body" },
           h("p", { class: "rr-hint" }, "Group them to make them optional or repeat them together. Shift+click another piece to change the run."),
+          RR.mergeText(r.nodes) ? h("p", { class: "rr-hint", "data-testid": "rr-merge-text-hint" }, `Merge into text: “${RR.mergeText(r.nodes).text}”.`) : null,
           h("p", { class: "rr-hint", "data-testid": "rr-merge-hint" }, charsHint(r.nodes, "Merge into characters:")),
+          h("div", { class: "rr-field" }, h("label", {}, "Merge"), h("div", { class: "rr-row" },
+          Object.assign(iconButton("rr-merge-text", "Merge into text", RR.mergeText(r.nodes)
+              ? `one text piece, “${RR.mergeText(r.nodes).text}”` : "only text pieces, each a fixed number of times, can be merged into text",
+            () => mergeText(r.list, r.index, r.count), [mini("text", "ab"), mini("text", "cd"), h("span", { class: "rr-mini-arrow" }, "→"), mini("text", "abcd")], "into text"),
+            { disabled: !RR.mergeText(r.nodes) }),
+          Object.assign(iconButton("rr-merge-chars", "Merge into characters", charsHint(r.nodes, "merge them into"),
+            () => toChars(r.list, r.index, r.count), [mini("letters", "a–z"), mini("digits", "0–9"), h("span", { class: "rr-mini-arrow" }, "→"), mini("alnum", "a–z0–9")], "into characters"),
+            { disabled: !RR.charsSpan(r.nodes) }))),
           h("div", { class: "rr-field" }, h("label", {}, "As regex"), h("code", { class: "rr-frag" }, RR.toRegexBody(r.nodes) || "(nothing)"))),
         h("div", { class: "rr-row rr-actions" },
           h("button", { type: "button", class: "rr-small", "data-testid": "rr-group-them", onclick: groupSelection }, "Group them"),
-          h("button", { type: "button", class: "rr-small", "data-testid": "rr-merge-chars", disabled: !RR.charsSpan(r.nodes),
-            title: charsHint(r.nodes, "Merge them into"), onclick: () => toChars(r.list, r.index, r.count) }, "Merge into characters"),
+
           h("span", { class: "rr-spacer" }),
           h("button", { type: "button", class: "rr-small rr-danger", "data-testid": "rr-delete", onclick: removeRange }, "Delete them")));
       return;
@@ -2864,12 +2912,12 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
         h("small", {}, "Matched exactly, letter for letter (case matters).")));
       body.push(h("div", { class: "rr-field" }, h("label", {}, "Change"),
         h("div", { class: "rr-row" },
-          h("button", { type: "button", class: "rr-small", "data-testid": "rr-split-cursor",
-            title: "Cut the text where the cursor is in the box above; selected letters become a piece of their own", onclick: () => splitAtCursor(n) }, "Split at cursor"),
-          h("button", { type: "button", class: "rr-small", "data-testid": "rr-split-parts",
-            title: "Cut between letters, digits and other characters: loc-01 becomes loc, - and 01", onclick: () => splitText(n, RR.textBreaks(n.text)) }, "Split into parts"),
-          h("button", { type: "button", class: "rr-small", "data-testid": "rr-to-chars",
-            title: "Any characters of the kinds in the text instead of exactly these, as many as it has", onclick: () => textToChars(n) }, "Convert to characters")),
+          iconButton("rr-split-cursor", "Split at cursor", "Cut the text where the cursor is in the box above; selected letters become a piece of their own",
+            () => splitAtCursor(n), [mini("text", "ab"), h("span", { class: "rr-mini-caret" }), mini("text", "cd")], "at cursor"),
+          iconButton("rr-split-parts", "Split into parts", "Cut between letters, digits and other characters: loc-01 becomes loc, - and 01",
+            () => splitText(n, RR.textBreaks(n.text)), [mini("text", "ab"), mini("text", "-"), mini("text", "01")], "into parts"),
+          iconButton("rr-to-chars", "Convert to characters", "Any characters of the kinds in the text instead of exactly these, as many as it has",
+            () => textToChars(n), [mini("text", "a1"), h("span", { class: "rr-mini-arrow" }, "→"), mini("alnum", "a–z0–9")], "to characters")),
         h("small", { "data-testid": "rr-to-chars-hint" }, "")));
     } else if (n.type === "chars") {
       const box = (key, label) => h("label", { class: "rr-check" }, h("input", { type: "checkbox", checked: n[key], "data-testid": `rr-${key}`,

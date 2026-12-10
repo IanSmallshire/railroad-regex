@@ -970,6 +970,15 @@
     splitText(n, [a, b], a !== b && a > 0 ? 1 : 0);
   }
 
+  /** A small piece as drawn in the diagram, for the example on a button: "text" (a pill) or "alnum" (characters). */
+  const mini = (kind, label) => h("span", { class: `rr-mini rr-mini-${kind}` }, label);
+
+  /** A button showing a small example of what it does, with a short caption; `name` is its accessible name. */
+  function iconButton(testid, name, title, onclick, example, caption) {
+    return h("button", { type: "button", class: "rr-small rr-icon-btn", "data-testid": testid, "aria-label": name, title: `${name}: ${title}`, onclick },
+      h("span", { class: "rr-mini-row" }, ...example), h("span", { class: "rr-icon-caption" }, caption));
+  }
+
   /** The Text piece's Split and Convert to characters buttons follow what is typed. */
   function updateTextActions(n) {
     const q = (t) => els.editor.querySelector(`[data-testid=${t}]`);
@@ -987,6 +996,14 @@
     const c = RR.toChars(nodes);
     return c ? `${verb} ${RR.toRegexBody([c])}: ${RR.describeNode(c)}.`
       : "Only text, characters, and plain groups or one ofs of those can become characters (not checks, captures, “not” characters or any character).";
+  }
+
+  /** Replace `count` text pieces of `list` from `index` with the one text they make. */
+  function mergeText(list, index, count) {
+    const t = RR.mergeText(list.slice(index, index + count));
+    if (!t) return;
+    change(() => list.splice(index, count, t));
+    select(t.id);
   }
 
   /** Replace `count` pieces of `list` from `index` with the one Characters piece they could be. */
@@ -1259,12 +1276,20 @@
           h("button", { type: "button", class: "rr-close", title: "Deselect (Esc)", onclick: () => select(null) }, "×")),
         h("div", { class: "rr-editor-body" },
           h("p", { class: "rr-hint" }, "Group them to make them optional or repeat them together. Shift+click another piece to change the run."),
+          RR.mergeText(r.nodes) ? h("p", { class: "rr-hint", "data-testid": "rr-merge-text-hint" }, `Merge into text: “${RR.mergeText(r.nodes).text}”.`) : null,
           h("p", { class: "rr-hint", "data-testid": "rr-merge-hint" }, charsHint(r.nodes, "Merge into characters:")),
+          h("div", { class: "rr-field" }, h("label", {}, "Merge"), h("div", { class: "rr-row" },
+          Object.assign(iconButton("rr-merge-text", "Merge into text", RR.mergeText(r.nodes)
+              ? `one text piece, “${RR.mergeText(r.nodes).text}”` : "only text pieces, each a fixed number of times, can be merged into text",
+            () => mergeText(r.list, r.index, r.count), [mini("text", "ab"), mini("text", "cd"), h("span", { class: "rr-mini-arrow" }, "→"), mini("text", "abcd")], "into text"),
+            { disabled: !RR.mergeText(r.nodes) }),
+          Object.assign(iconButton("rr-merge-chars", "Merge into characters", charsHint(r.nodes, "merge them into"),
+            () => toChars(r.list, r.index, r.count), [mini("letters", "a–z"), mini("digits", "0–9"), h("span", { class: "rr-mini-arrow" }, "→"), mini("alnum", "a–z0–9")], "into characters"),
+            { disabled: !RR.charsSpan(r.nodes) }))),
           h("div", { class: "rr-field" }, h("label", {}, "As regex"), h("code", { class: "rr-frag" }, RR.toRegexBody(r.nodes) || "(nothing)"))),
         h("div", { class: "rr-row rr-actions" },
           h("button", { type: "button", class: "rr-small", "data-testid": "rr-group-them", onclick: groupSelection }, "Group them"),
-          h("button", { type: "button", class: "rr-small", "data-testid": "rr-merge-chars", disabled: !RR.charsSpan(r.nodes),
-            title: charsHint(r.nodes, "Merge them into"), onclick: () => toChars(r.list, r.index, r.count) }, "Merge into characters"),
+
           h("span", { class: "rr-spacer" }),
           h("button", { type: "button", class: "rr-small rr-danger", "data-testid": "rr-delete", onclick: removeRange }, "Delete them")));
       return;
@@ -1286,12 +1311,12 @@
         h("small", {}, "Matched exactly, letter for letter (case matters).")));
       body.push(h("div", { class: "rr-field" }, h("label", {}, "Change"),
         h("div", { class: "rr-row" },
-          h("button", { type: "button", class: "rr-small", "data-testid": "rr-split-cursor",
-            title: "Cut the text where the cursor is in the box above; selected letters become a piece of their own", onclick: () => splitAtCursor(n) }, "Split at cursor"),
-          h("button", { type: "button", class: "rr-small", "data-testid": "rr-split-parts",
-            title: "Cut between letters, digits and other characters: loc-01 becomes loc, - and 01", onclick: () => splitText(n, RR.textBreaks(n.text)) }, "Split into parts"),
-          h("button", { type: "button", class: "rr-small", "data-testid": "rr-to-chars",
-            title: "Any characters of the kinds in the text instead of exactly these, as many as it has", onclick: () => textToChars(n) }, "Convert to characters")),
+          iconButton("rr-split-cursor", "Split at cursor", "Cut the text where the cursor is in the box above; selected letters become a piece of their own",
+            () => splitAtCursor(n), [mini("text", "ab"), h("span", { class: "rr-mini-caret" }), mini("text", "cd")], "at cursor"),
+          iconButton("rr-split-parts", "Split into parts", "Cut between letters, digits and other characters: loc-01 becomes loc, - and 01",
+            () => splitText(n, RR.textBreaks(n.text)), [mini("text", "ab"), mini("text", "-"), mini("text", "01")], "into parts"),
+          iconButton("rr-to-chars", "Convert to characters", "Any characters of the kinds in the text instead of exactly these, as many as it has",
+            () => textToChars(n), [mini("text", "a1"), h("span", { class: "rr-mini-arrow" }, "→"), mini("alnum", "a–z0–9")], "to characters")),
         h("small", { "data-testid": "rr-to-chars-hint" }, "")));
     } else if (n.type === "chars") {
       const box = (key, label) => h("label", { class: "rr-check" }, h("input", { type: "checkbox", checked: n[key], "data-testid": `rr-${key}`,

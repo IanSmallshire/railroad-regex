@@ -1498,3 +1498,41 @@ def test_the_piece_pane_notes_covered_options(rr):
     notes = rr.get_by_test_id("rr-covered-note")
     expect(notes).to_have_count(2)
     expect(notes.first).to_contain_text("also matched by option 1")
+
+
+def test_the_text_buttons_show_small_examples(rr):
+    decode(rr, "loc-01")
+    node(rr, "loc-01").click()
+    for testid, name in [("rr-split-cursor", "Split at cursor"), ("rr-split-parts", "Split into parts"), ("rr-to-chars", "Convert to characters")]:
+        b = rr.get_by_test_id(testid)
+        expect(b).to_have_attribute("aria-label", name)
+        assert b.locator(".rr-mini").count() >= 2
+    expect(rr.get_by_role("button", name="Convert to characters")).to_be_enabled()
+
+
+@pytest.mark.parametrize("source, merged", [("ab(?:c){2}", "abcc"), ("x(?:y){3}z", "xyyyz"), ("ab[0-9]", None), ("abc+", None)])
+def test_what_text_pieces_merge_into(rr, source, merged):
+    got = call(rr, "(() => { const t = RR.mergeText(RR.parse(args[0]).pattern.items); return t && t.text; })()", source)
+    assert got == merged
+
+
+def test_adjacent_text_merges_into_one_text(rr):
+    decode(rr, "loc-01x")
+    node(rr, "loc-01x").click()
+    rr.get_by_test_id("rr-split-parts").click()
+    node(rr, "loc").click()
+    node(rr, "01").click(modifiers=["Shift"])
+    expect(rr.get_by_test_id("rr-merge-text-hint")).to_contain_text("loc-01")
+    b = rr.get_by_test_id("rr-merge-text")
+    expect(b).to_have_attribute("aria-label", "Merge into text")
+    assert b.locator(".rr-mini").count() >= 3
+    b.click()
+    assert rr.get_by_test_id("rr-node").evaluate_all("ns => ns.map(n => n.querySelector('text').textContent)") == ["loc-01", "x"]
+
+
+def test_merge_into_text_is_off_for_characters(rr):
+    decode(rr, "[a-z]{2}[0-9]{2}")
+    node(rr, "a–z").click()
+    node(rr, "0–9").click(modifiers=["Shift"])
+    expect(rr.get_by_test_id("rr-merge-text")).to_be_disabled()
+    expect(rr.get_by_test_id("rr-merge-chars")).to_be_enabled()

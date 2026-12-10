@@ -119,6 +119,7 @@ match highlights it in the diagram.
   - whether a repeat takes as few as possible;
   - its group name;
   - its **Comment**.
+- The buttons that change pieces (split, convert, merge) each show a small example of what they do.
 - **Text pieces** can be:
   - split at the cursor;
   - split into parts, so `loc-01` becomes `loc`, `-`, `01`;
@@ -132,6 +133,8 @@ match highlights it in the diagram.
   that another option of the same one of already matches (hover it to see which). Click a mark to remove that
   option, or use **Remove the covered options**. When only one option is left, its pieces go back in line. The
   Selected piece pane notes covered options too.
+- **Merge into text:** Shift+click to select adjacent text pieces, then press **Merge into text** to make them one
+  text piece (`loc`, `-`, `01` becomes `loc-01`). Each must occur a fixed number of times.
 - **Merge into characters:** Shift+click to select adjacent pieces, then press **Merge into characters**. Their
   kinds are combined and their lengths added, so `[a-z]{2}[0-9]{2}` becomes `[a-z0-9]{4}`. This works for text,
   characters, and plain groups or one ofs made of those.
