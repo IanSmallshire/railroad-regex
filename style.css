@@ -391,3 +391,6 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
 .rr-mini-count { font: 700 10px system-ui, sans-serif; color: var(--fg); margin-left: 1px; }
 .rr-check-sub { padding-left: 1.4rem; }
 .rr-check-sub small { color: var(--muted); }
+/* one special character (• U+2022): its code under the character, a dashed outline */
+.rr-text.rr-code rect { stroke-dasharray: 4 2; }
+.rr-code-input { width: 6rem; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }

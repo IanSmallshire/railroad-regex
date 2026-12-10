@@ -53,9 +53,39 @@
   };
 
   // --- regex ---------------------------------------------------------------------------------
-  const escText = (s) => s.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
   const CTRL = { "\t": "\\t", "\n": "\\n", "\r": "\\r", "\f": "\\f", "\v": "\\v" };
-  const escClass = (s) => s.replace(/[\\\]^[-]/g, "\\$&").replace(/[\t\n\r\f\v]/g, (c) => CTRL[c]);
+  /** A character outside printable ASCII (a bullet, a no-break space, é, an emoji, a control character): written
+      in the regex as its code, so it can be seen and copied safely. */
+  RR.isSpecial = (ch) => !/^[\x20-\x7e]$/.test(ch);
+  /** How a special character is written: \t, \xe9, \u2022, or a surrogate pair \ud83d\ude00 (above U+FFFF). */
+  RR.charEscape = function (ch) {
+    if (CTRL[ch]) return CTRL[ch];
+    const hex4 = (u) => u.toString(16).padStart(4, "0");
+    const cp = ch.codePointAt(0);
+    if (cp <= 0xff) return `\\x${cp.toString(16).padStart(2, "0")}`;
+    if (cp <= 0xffff) return `\\u${hex4(cp)}`;
+    return Array.from({ length: ch.length }, (_, k) => `\\u${hex4(ch.charCodeAt(k))}`).join("");
+  };
+  const special = (s, plain) => Array.from(s).map((c) => (RR.isSpecial(c) ? RR.charEscape(c) : plain(c))).join("");
+  const escText = (s) => special(s, (c) => c.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&"));
+  const escClass = (s) => special(s, (c) => c.replace(/[\\\]^[-]/g, "\\$&"));
+  /** A text piece that is one special character (drawn with its code: "• U+2022"). */
+  RR.isCodePiece = (n) => n.type === "text" && Array.from(n.text || "").length === 1 && RR.isSpecial(n.text);
+  const NAMES = { "\u00a0": ["NBSP", "no-break space"], "\u00ad": ["SHY", "soft hyphen"], "\u200b": ["ZWSP", "zero-width space"],
+    "\u200c": ["ZWNJ", "zero-width non-joiner"], "\u200d": ["ZWJ", "zero-width joiner"], "\u2009": ["THSP", "thin space"],
+    "\u202f": ["NNBSP", "narrow no-break space"], "\u2060": ["WJ", "word joiner"], "\ufeff": ["BOM", "byte order mark"],
+    "\u3000": ["IDSP", "ideographic space"], "\u2002": ["ENSP", "en space"], "\u2003": ["EMSP", "em space"],
+    "\t": ["TAB", "tab"], "\n": ["LF", "line feed"], "\r": ["CR", "carriage return"], "\f": ["FF", "form feed"], "\v": ["VT", "vertical tab"],
+    "\u2022": [null, "bullet"], "\u2013": [null, "en dash"], "\u2014": [null, "em dash"], "\u2018": [null, "left single quote"],
+    "\u2019": [null, "right single quote"], "\u201c": [null, "left double quote"], "\u201d": [null, "right double quote"],
+    "\u2026": [null, "ellipsis"], "\u00a3": [null, "pound sign"], "\u20ac": [null, "euro sign"], "\u00b7": [null, "middle dot"] };
+  /** { code: "U+2022", shown: "•" (or a short name for one that cannot be seen: "NBSP"), name: "bullet" or "" }. */
+  RR.charInfo = function (ch) {
+    const cp = ch.codePointAt(0);
+    const [short, name] = NAMES[ch] || [null, ""];
+    const unseen = /^[\p{C}\p{Z}]$/u.test(ch) && ch !== " ";
+    return { code: `U+${cp.toString(16).toUpperCase().padStart(4, "0")}`, shown: short || (unseen ? "?" : ch), name };
+  };
   /** Places that match no characters: the start or end of the text, a word boundary. */
   RR.EDGES = { start: ["^", "the start of the text", "start of text"], end: ["$", "the end of the text", "end of text"],
     word: ["\\b", "a word boundary", "word edge"], notWord: ["\\B", "not a word boundary", "not a word edge"] };
@@ -112,7 +142,7 @@
   }
 
   // One character, an escaped character, a class or a group: a quantifier can follow it directly.
-  const ATOMIC = /^(?:\\.|[^\\[\](){}|?*+^$]|\[(?:\\.|[^\]\\])*\]|\((?:\?:)?[^()]*\))$/;
+  const ATOMIC = /^(?:\\x[0-9a-f]{2}|\\u[0-9a-f]{4}|\\.|[^\\[\](){}|?*+^$]|\[(?:\\.|[^\]\\])*\]|\((?:\?:)?[^()]*\))$/;
 
   // Capture groups are numbered in the order they open; a "same text again" piece points at one by id. While the regex
   // is written, `numbers` holds the numbers (id -> n); in `named` mode (for colouring) every capture gets a name.
@@ -400,7 +430,8 @@
       const inner = RR.describe(n.items);
       return `(${RR.LOOKS[n.look][1]} ${n.items.length > 1 ? `(${inner})` : inner || "nothing"}, which is checked but not part of the match)`;
     }
-    if (n.type === "text") what = n.text ? quote(n.text) : "(nothing yet)";
+    if (n.type === "text") what = !n.text ? "(nothing yet)" : RR.isCodePiece(n)
+      ? `the character ${RR.charInfo(n.text).shown} (${RR.charInfo(n.text).code}${RR.charInfo(n.text).name ? `, ${RR.charInfo(n.text).name}` : ""})` : quote(n.text);
     else if (n.type === "raw") what = RR.rawMeaning(n.re);
     else if (n.type === "ref") what = `the same text as ${RR.groupName(refTarget(n))} matched`;
     else if (n.type === "any") what = min === 1 && max === 1 ? "any character" : "characters of any kind";
@@ -628,6 +659,28 @@
       });
       if (by.length) out.push({ index: i, text: t, by });
     });
+    return out;
+  };
+
+  /** Plain text pieces cut so each special character (see isSpecial) is a piece of its own, all the way in: "• ab" ->
+      "•", " ab". `seen` (a Set) collects the special characters found. */
+  RR.splitSpecial = function (items, seen) {
+    const out = [];
+    for (const n of items) {
+      if (n.type === "group") n.items = RR.splitSpecial(n.items, seen);
+      if (n.type === "choice") n.options = n.options.map((o) => RR.splitSpecial(o, seen));
+      const chars = n.type === "text" ? Array.from(n.text) : [];
+      if (!chars.some(RR.isSpecial)) { out.push(n); continue; }
+      chars.filter(RR.isSpecial).forEach((c) => seen && seen.add(c));
+      if (n.min !== 1 || n.max !== 1 || n.lazy || chars.length === 1) { out.push(n); continue; } // a repeat keeps its text whole
+      let run = "";
+      const parts = [];
+      for (const c of chars) {
+        if (RR.isSpecial(c)) { if (run) parts.push(run); parts.push(c); run = ""; } else run += c;
+      }
+      if (run) parts.push(run);
+      parts.forEach((t, k) => { const m = RR.make("text", { text: t }); if (k === 0 && n.note) m.note = n.note; out.push(m); });
+    }
     return out;
   };
 
@@ -922,6 +975,9 @@
       items = [charsFor(samples, true)];
     }
     const summary = delimiterNotes(delimiters);
+    const coded = new Set();
+    items = RR.splitSpecial(items, coded);
+    if (coded.size) notes.push(`special characters, each a piece of its own written as its code: ${Array.from(coded).map((c) => `${RR.charInfo(c).shown} (${RR.charInfo(c).code}, ${RR.charEscape(c)})`).join(", ")}`);
     return { pattern: { whole: true, name: "", items }, notes: summary.map((d) => d.text).concat(notes), delimiters: summary };
   };
 
@@ -1082,7 +1138,10 @@
         const plain = (x) => x && x.type === "text" && x.min === 1 && x.max === 1;
         // in a verbose regex, text on different lines stays apart (each line can have its own comment)
         const apart = verbose && last && pos.has(n) && pos.has(last) && lineOf(pos.get(n).at) !== lineOf(pos.get(last).at);
-        if (plain(n) && plain(last) && !apart) last.text += n.text; else out.push(n);
+        const pair = plain(n) && plain(last) && /[\ud800-\udbff]$/.test(last.text) && /^[\udc00-\udfff]$/.test(n.text); // an emoji, read as two halves
+        if (pair) last.text += n.text;
+        else if (plain(n) && plain(last) && !apart && !RR.isCodePiece(n) && !RR.isCodePiece(last) && !/[\ud800-\udbff]$/.test(last.text)) last.text += n.text;
+        else out.push(n);
       }
       return out;
     }

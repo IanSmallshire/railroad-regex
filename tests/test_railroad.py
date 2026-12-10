@@ -367,6 +367,45 @@ def test_decoded_hex_shows_ticked(rr):
     expect(rr.get_by_test_id("rr-extra")).to_have_value("")
 
 
+# --- special characters: written as their codes, each a piece of its own --------------------------------------
+
+@pytest.mark.parametrize("values, expected", [
+    (["\u2022 ab-12", "\u2022 cd-34", "\u2022 ef-56"], r"^\u2022 [a-z]{2}-[0-9]{2}$"),          # a bullet
+    (["a b-1", "c d-2", "e f-3"], r"^[a-z]\xa0[a-z]-[0-9]$"),                  # a no-break space
+    (["x\U0001F600-1", "y\U0001F600-2", "z\U0001F600-3"], r"^[a-z]\ud83d\ude00-[0-9]$"),     # an emoji
+])
+def test_the_builder_writes_special_characters_as_codes(rr, values, expected):
+    result = call(rr, "RR.infer(args[0])", values)
+    assert call(rr, "RR.toRegex(args[0])", result["pattern"]) == expected
+    assert any("special characters" in n for n in result["notes"])
+    assert call(rr, "args[1].every((v) => new RegExp(args[0]).test(v))", expected, values)
+
+
+@pytest.mark.parametrize("source, pieces", [
+    (r"^• x$", ["•", " x"]),
+    ("^• x$", ["•", " x"]),                     # typed as the character itself: written as its code
+    (r"^a\xa0b$", ["a", " ", "b"]),
+    ("^a\U0001F600b$", ["a", "\U0001F600", "b"]),         # an emoji stays one piece
+])
+def test_decoding_makes_each_special_character_a_piece(rr, source, pieces):
+    got = call(rr, "RR.parse(args[0]).pattern.items.filter((n) => n.type === 'text').map((n) => n.text)", source)
+    assert got == pieces
+
+
+def test_a_special_character_is_drawn_with_its_code_and_can_be_changed(rr):
+    decode(rr, r"^• x$")
+    box = rr.get_by_test_id("rr-diagram").locator(".rr-code")
+    expect(box).to_have_count(1)
+    expect(box).to_contain_text("• U+2022")
+    box.click()
+    expect(rr.get_by_test_id("rr-code-hint")).to_contain_text("bullet")
+    rr.get_by_test_id("rr-code").fill("00a0")
+    expect(rr.get_by_test_id("rr-regex")).to_have_text(r"^\xa0 x$")
+    expect(box).to_contain_text("NBSP U+00A0")
+    rr.get_by_test_id("rr-code").fill("zz")                              # not a code: nothing changes
+    expect(rr.get_by_test_id("rr-regex")).to_have_text(r"^\xa0 x$")
+
+
 def test_convert_to_characters_is_not_hex(rr):
     assert call(rr, 'RR.toRegexBody([RR.textToChars(RR.make("text", { text: "abcdef12" }))])') == "[a-z0-9]{8}"
 

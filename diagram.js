@@ -178,7 +178,13 @@
   function boxLabel(n) {
     if (n.type === "edge") return (RR.EDGES[n.at] || RR.EDGES.start)[2];
     if (n.type === "ref") return refLabel(n);
-    if (n.type === "text") return n.text ? n.text.replace(/ /g, "␣") : "empty";
+    if (n.type === "text") {
+      if (!n.text) return "empty";
+      if (RR.isCodePiece(n)) { const c = RR.charInfo(n.text); return `${c.shown} ${c.code}`; }
+      // characters that cannot be seen are shown by name: a⟨NBSP⟩b
+      return Array.from(n.text).map((c) => (c === " " ? "␣" : RR.isSpecial(c) && RR.charInfo(c).shown === "?" ? `⟨${RR.charInfo(c).code}⟩`
+        : RR.isSpecial(c) && RR.charInfo(c).shown !== c ? `⟨${RR.charInfo(c).shown}⟩` : c)).join("");
+    }
     if (n.type === "any") return "any character";
     if (n.type === "raw") return ({ "\\b": "word edge \\b", "\\B": "not word edge \\B", "^": "start ^", "$": "end $" })[n.re] || n.re || "empty";
     const parts = [];
@@ -208,7 +214,7 @@
         const broken = n.type === "ref" && !RR.refTarget(pattern, n);
         const letters = n.type === "chars" && (n.lower || n.upper || /[A-Za-z]/.test(n.extra)); // hex a–f counts as letters
         const kind = n.type !== "chars" || n.not ? "" : letters && n.digits ? " rr-chars-mixed" : n.digits ? " rr-chars-digits" : letters ? " rr-chars-letters" : "";
-        const cls = `rr-node rr-${n.type}${kind}${n.not ? " rr-not" : ""}${isSelected(n.id) ? " rr-selected" : ""}${n.type === "text" && !n.text ? " rr-empty" : ""}${broken ? " rr-broken" : ""}`;
+        const cls = `rr-node rr-${n.type}${kind}${n.not ? " rr-not" : ""}${isSelected(n.id) ? " rr-selected" : ""}${n.type === "text" && !n.text ? " rr-empty" : ""}${RR.isCodePiece(n) ? " rr-code" : ""}${broken ? " rr-broken" : ""}`;
         if (n.type === "ref") L.refs.push({ n, x, y, w });
         const g = s("g", { class: cls, "data-id": n.id, "data-testid": "rr-node", "data-type": n.type, role: "button", tabindex: "0",
           onclick: (e) => { e.stopPropagation(); select(n.id, e.shiftKey); },
@@ -1589,6 +1595,23 @@
           // Delete in an empty box removes the piece (it was probably added by mistake)
           onkeydown: (e) => { if (e.key === "Delete" && !e.target.value) { e.preventDefault(); removeSelected(); } } }),
         h("small", {}, "Matched exactly, letter for letter (case matters).")));
+      const specials = Array.from(new Set(Array.from(n.text).filter(RR.isSpecial)));
+      if (RR.isCodePiece(n)) {
+        // one special character: its code can be typed (2022 for •)
+        const c = RR.charInfo(n.text);
+        body.push(h("div", { class: "rr-field" }, h("label", { for: "rr-code" }, "Character code"),
+          h("div", { class: "rr-row rr-nowrap" }, "U+", h("input", { id: "rr-code", type: "text", value: c.code.slice(2), class: "rr-code-input", spellcheck: false,
+            autocomplete: "off", "data-testid": "rr-code", oninput: (e) => {
+              const v = e.target.value.trim().replace(/^(?:U\+|0x|\\u)/i, "");
+              const ok = /^[0-9a-f]{1,6}$/i.test(v) && parseInt(v, 16) <= 0x10ffff && !(parseInt(v, 16) >= 0xd800 && parseInt(v, 16) <= 0xdfff);
+              e.target.classList.toggle("rr-invalid", !ok);
+              if (ok) change(() => { n.text = String.fromCodePoint(parseInt(v, 16)); }, `code-${n.id}`);
+            } })),
+          h("small", { "data-testid": "rr-code-hint" }, `${c.shown}${c.name ? ` (${c.name})` : ""}, written ${RR.charEscape(n.text)} in the regex.`)));
+      } else if (specials.length) {
+        body.push(h("p", { class: "rr-hint", "data-testid": "rr-code-hint" }, `Special characters, written as codes: ${specials.map((ch) => {
+          const c = RR.charInfo(ch); return `${c.shown} ${c.code}${c.name ? ` ${c.name}` : ""} (${RR.charEscape(ch)})`; }).join(", ")}.`));
+      }
       body.push(h("div", { class: "rr-field" }, h("label", {}, "Change"),
         h("div", { class: "rr-row" },
           iconButton("rr-split-cursor", "Split at cursor", "Cut the text where the cursor is in the box above; selected letters become a piece of their own",

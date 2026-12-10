@@ -69,6 +69,12 @@ Your current pattern is kept in the browser's local storage.
 - When every letter in the values is from a to f (GUIDs, hashes), they are taken as hex: a part with letters becomes
   `[0-9a-f]` rather than `[a-z0-9]`, so GUIDs give `^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`.
 - In the Selected piece pane, Characters have a **hex letters a–f** tick box under **digits 0–9**.
+- **Special characters** (anything outside printable ASCII: a bullet `•`, a no-break space, `é`, an emoji, a tab) are
+  written in the regex as their codes, `\u2022`, `\xa0`, `\t`, and an emoji as a pair `\ud83d\ude00`, so they can
+  be seen and copied safely. Building from values and decoding a regex make each one a piece of its own, drawn with a
+  dashed outline as the character and its code (`• U+2022`); one that cannot be seen is shown by name (`NBSP U+00A0`).
+  Its **Character code** can be typed in the Selected piece pane. (Python's `re` reads `\u2022` and `\xa0` too, but
+  not an emoji written as a pair.)
 - The notes summarise the delimiters, e.g. *Delimiter "-": mandatory in 4 places; optional in 1 place*.
 
 ## Reading the diagram
