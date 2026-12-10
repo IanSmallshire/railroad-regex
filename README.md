@@ -62,7 +62,10 @@ Your current pattern is kept in the browser's local storage.
   - a run that never changes becomes text;
   - a run with a few repeated values becomes **One of**;
   - a run that varies becomes **Characters** of the kinds seen.
-- Values whose runs differ become separate options.
+- When the letters and digits fall differently (`hjgf`, `h65f`, `5dug`) but the values have the same number of parts
+  between their delimiters (`this-is-hjgf-fd-7654`, `this-jg-dit8-fd-7543`), they are lined up by the delimiters
+  instead: one path, where a part that mixes letters and digits becomes **Characters** of both (`[a-z0-9]{4}`).
+- Values with a different number of parts become separate options.
 - The notes summarise the delimiters, e.g. *Delimiter "-": mandatory in 4 places; optional in 1 place*.
 
 ## Reading the diagram

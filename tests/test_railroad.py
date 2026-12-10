@@ -311,6 +311,32 @@ def test_infer_from_examples(rr, values, expected):
         assert re.fullmatch(expected.strip("^$"), v)
 
 
+MIXED = ("this-is-hjgf-fd-7654 this-gd-jdty-fd-5452 this-jg-dith-fd-7543 this-yj-jdug-fd-9467 this-ef-wkfu-fd-2345 "
+         "this-jh-skhi-fd-3567 this-is-h65f-fd-7654 this-gd-jd7y-fd-5452 this-jg-dit8-fd-7543 this-yj-5dug-fd-9467 "
+         "this-ef-v6fu-fd-2345 this-jh-sk7i-fd-3567").split()
+
+
+@pytest.mark.parametrize("values, expected", [
+    (MIXED, "^this-(?:ef|gd|is|jg|jh|yj)-[a-z0-9]{4}-fd-(?:2345|3567|5452|7543|7654|9467)$"),   # one path, not 4 shapes
+    (["ab-c1dx-9", "xy-efgh-8", "pq-2ijk-7"], "^[a-z]{2}-[a-z0-9]{4}-[0-9]$"),
+])
+def test_values_whose_letters_and_digits_mix_line_up_by_their_delimiters(rr, values, expected):
+    result = call(rr, "RR.infer(args[0])", values)
+    assert call(rr, "RR.toRegex(args[0])", result["pattern"]) == expected
+    assert any("lined up by their delimiters" in n for n in result["notes"])
+    for v in values:
+        assert re.fullmatch(expected.strip("^$"), v)
+
+
+def test_different_layouts_stay_separate_options(rr):
+    values = ["a-b1", "c-2d", "x-y-z", "q-r-s"]
+    result = call(rr, "RR.infer(args[0])", values)
+    got = call(rr, "RR.toRegex(args[0])", result["pattern"])
+    assert got.startswith("^(?:") and got.count("|") >= 1
+    for v in values:
+        assert re.fullmatch(got.strip("^$"), v)
+
+
 def test_build_the_diagram_from_pasted_values(rr):
     start_empty(rr)
     rr.get_by_test_id("rr-input").fill("loc-abc-wxyz\nloc-def-abcd\n\nloc-abc-qrst\n")

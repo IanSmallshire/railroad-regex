@@ -930,6 +930,15 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
     return { runs, gaps };
   }
 
+  /** Like cut, but letters and digits together are one run: only the delimiters split ("h65f-fd" -> h65f, fd). */
+  function cutByDelimiters(v) {
+    const runs = [], gaps = [""];
+    for (const t of v.match(/[A-Za-z0-9]+|[^A-Za-z0-9]+/g) || []) {
+      if (/[A-Za-z0-9]/.test(t[0])) { runs.push(t); gaps.push(""); } else gaps[gaps.length - 1] += t;
+    }
+    return { runs, gaps };
+  }
+
   function charsFor(values) {
     const all = values.join("");
     const lengths = values.map((v) => v.length);
@@ -1225,8 +1234,8 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
     return out;
   }
 
-  function inferLinedUp(values, notes, label, delimiters) {
-    const cuts = values.map(cut);
+  function inferLinedUp(values, notes, label, delimiters, cutter) {
+    const cuts = values.map(cutter || cut);
     const count = cuts[0].runs.length;
     const items = [];
     const parts = blocks(cuts);
@@ -1269,9 +1278,28 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
     }
     notes.push(`${samples.length} value${samples.length === 1 ? "" : "s"}, ${groups.size} shape${groups.size === 1 ? "" : "s"} (by runs of letters and digits)`);
     const delimiters = new Map();
+    // values whose letters and digits fall differently (abcd, ab6c, 5bcd) but with the same delimiters between their
+    // parts (this-xx-abcd-fd-1234) line up by the delimiters: one path, the parts that mix becoming characters
+    const layouts = new Map();
+    if (groups.size > 1) {
+      for (const v of samples) {
+        const key = String(cutByDelimiters(v).runs.length);
+        if (!layouts.has(key)) layouts.set(key, []);
+        layouts.get(key).push(v);
+      }
+    }
+    const byDelimiters = groups.size > 1 && layouts.size < groups.size && layouts.size <= MAX_OPTIONS;
+    const linedUp = (g, label) => {
+      const fine = new Set(g.map((v) => cut(v).runs.map(kindOf).join("")));
+      return inferLinedUp(g, notes, label, delimiters, fine.size > 1 ? cutByDelimiters : cut);
+    };
     let items;
     if (groups.size === 1) items = inferLinedUp(samples, notes, "", delimiters);
-    else if (groups.size <= MAX_OPTIONS) {
+    else if (byDelimiters) {
+      notes.push(`letters and digits fall differently, so lined up by their delimiters instead${layouts.size === 1 ? "" : ` (${layouts.size} layouts, by how many parts they have)`}`);
+      const gs = Array.from(layouts.values());
+      items = gs.length === 1 ? linedUp(gs[0], "") : [RR.make("choice", { options: gs.map((g, i) => linedUp(g, `layout ${i + 1}, `)) })];
+    } else if (groups.size <= MAX_OPTIONS) {
       const options = Array.from(groups.values()).map((g, i) => inferLinedUp(g, notes, `shape ${i + 1}, `, delimiters));
       items = [RR.make("choice", { options })];
     } else {
