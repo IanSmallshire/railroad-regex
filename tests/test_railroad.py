@@ -1588,6 +1588,8 @@ def test_move_buttons_are_icons(rr):
     left, right = rr.get_by_test_id("rr-move-left"), rr.get_by_test_id("rr-move-right")
     expect(left).to_have_attribute("aria-label", "Move left")
     expect(left.locator(".rr-mini-sel")).to_have_count(2)                # the moving piece, before and after
+    expect(left.locator(".rr-mini-down")).to_have_text("↙")
+    expect(right.locator(".rr-mini-down")).to_have_text("↘")
     left.click()
     expect(rr.get_by_test_id("rr-regex")).to_have_text("-loc01")
     expect(rr.get_by_test_id("rr-move-left")).to_be_disabled()           # first now

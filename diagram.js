@@ -983,7 +983,7 @@
   function iconButton(testid, name, title, onclick, example, caption, extra) {
     // example: [pieces] in a row, or { before, after }: stacked, before over after, which saves width
     const pic = Array.isArray(example) ? [h("span", { class: "rr-mini-row" }, ...example)]
-      : [h("span", { class: "rr-mini-row" }, ...example.before), h("span", { class: "rr-mini-down" }, "↓"), h("span", { class: "rr-mini-row" }, ...example.after)];
+      : [h("span", { class: "rr-mini-row" }, ...example.before), h("span", { class: "rr-mini-down" }, example.arrow || "↓"), h("span", { class: "rr-mini-row" }, ...example.after)];
     return h("button", Object.assign({ type: "button", class: `rr-small rr-icon-btn${Array.isArray(example) ? "" : " rr-icon-stack"}`, "data-testid": testid,
       "aria-label": name, title: `${name}: ${title}`, onclick }, extra || {}), ...pic, h("span", { class: "rr-icon-caption" }, caption));
   }
@@ -996,8 +996,8 @@
     text: () => ({ before: [mini("text", "ab"), mini("text", "cd")], after: [mini("text", "abcd")] }),
     chars: () => ({ before: [mini("letters", "a–z"), mini("digits", "0–9")], after: [mini("alnum", "a–z0–9")] }),
     // the selected piece (outlined) swaps places with its neighbour
-    moveLeft: () => ({ before: [mini("text", "ab"), mini("text rr-mini-sel", "cd")], after: [mini("text rr-mini-sel", "cd"), mini("text", "ab")] }),
-    moveRight: () => ({ before: [mini("text rr-mini-sel", "ab"), mini("text", "cd")], after: [mini("text", "cd"), mini("text rr-mini-sel", "ab")] }),
+    moveLeft: () => ({ arrow: "↙", before: [mini("text", "ab"), mini("text rr-mini-sel", "cd")], after: [mini("text rr-mini-sel", "cd"), mini("text", "ab")] }),
+    moveRight: () => ({ arrow: "↘", before: [mini("text rr-mini-sel", "ab"), mini("text", "cd")], after: [mini("text", "cd"), mini("text rr-mini-sel", "ab")] }),
   };
 
   /** The Text piece's Split and Convert to characters buttons follow what is typed. */
