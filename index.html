@@ -165,8 +165,25 @@
         <button type="button" class="rr-small" id="rr-zoomFit" data-testid="rr-zoom-fit" title="Make the diagram as wide as the pane">Fit width</button>
         <button type="button" class="rr-small" id="rr-zoomReset" data-testid="rr-zoom-reset" title="Back to the normal size">100%</button>
         <label class="rr-check"><input type="checkbox" id="rr-mapOn" data-testid="rr-map-on" checked> map</label>
+        <button type="button" class="rr-small" id="rr-svgOpen" data-testid="rr-svg-open" title="Save the diagram as SVG, at a width you choose, split over pages if you like">Export SVG…</button>
         <small class="rr-hint">Drag the background to move around; Ctrl+wheel zooms.</small>
       </div>
+      <dialog id="rr-svgDialog" class="rr-about rr-svg-dialog" data-testid="rr-svg-dialog" aria-label="Export the diagram as SVG">
+        <h2>Export the diagram as SVG</h2>
+        <p>The diagram is laid out again for the width you give: wider pieces wrap into rows, as on the page.
+          With a page length it is split between rows into pages of at most that height, one SVG file each
+          (a row taller than a page is cut). Without the + buttons; in the page's colours.</p>
+        <form method="dialog" class="rr-svg-form">
+          <label>Maximum width <input type="number" id="rr-svgWidth" data-testid="rr-svg-width" min="400" step="50" value="1000"> px</label>
+          <label>Page length <input type="number" id="rr-svgPage" data-testid="rr-svg-page" min="0" step="50" value="0"> px
+            <small class="rr-hint">0: one page</small></label>
+          <small class="rr-hint">For A4 portrait at 96 dpi: about 720 × 1050 within the margins.</small>
+          <p class="rr-svg-summary" id="rr-svgSummary" data-testid="rr-svg-summary"></p>
+          <div class="rr-ask-buttons">
+            <button type="button" class="rr-small" id="rr-svgGo" data-testid="rr-svg-go">Save</button>
+            <button type="submit" class="rr-about-close">Close</button></div>
+        </form>
+      </dialog>
       <div class="rr-canvas" id="rr-diagram" aria-label="Pattern diagram" tabindex="0"></div>
       <div class="rr-minimap" id="rr-minimap" data-testid="rr-minimap" hidden title="The whole diagram: click or drag to move the view"></div>
     </section>

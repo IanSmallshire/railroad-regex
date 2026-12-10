@@ -96,6 +96,10 @@ and a long diagram scrolls without moving the left column. On a narrow screen it
   A regex written in **verbose form** (over several lines, or with `(?x)` or an `x` flag) has its spaces, line breaks
   and `# comments` left out first (inside `[ … ]`, and escaped as `\ ` or `\#`, they are characters). Python's
   `(?P<name>…)` and `(?P=name)` are read as `(?<name>…)` and `\k<name>`.
+- **Export SVG…** (diagram toolbar): saves the diagram as standalone SVG (the page's colours written in, no + buttons).
+  Give a maximum width and it is laid out again for that width, wrapping as on the page (drawn smaller if some piece
+  cannot wrap that narrow). Give a page length and it is split into one file per page, between rows where a row fits
+  on a page; a row taller than a page is cut where the page ends.
 - **Verbose, with comments** (under the regex): the same regex in sections, as in the diagram, one line (or an
   indented block for a group or "one of", with `|` before each later option) per piece, each with a comment: the
   piece's own comment, or what it matches in words. A header says how to use it (Python's `re.VERBOSE`, or as a

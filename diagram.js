@@ -472,6 +472,23 @@
   const LINK = 22; // room above a row for the dotted line from a "same text again" piece back to its group
 
   function render() {
+    const { svg, width, height, lay } = drawDiagram(Math.max(300, els.diagram.clientWidth - 20));
+    const scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, Math.max(300, els.diagram.clientWidth - 20) / width)); // use the room there is
+    base = { w: width * scale, h: height * scale };                         // its size at 100%; the zoom is on top
+    Object.entries({ width: Math.round(base.w * zoom), height: Math.round(base.h * zoom), "data-testid": "rr-diagram", "data-rows": lay.length })
+      .forEach(([k, v]) => svg.setAttribute(k, v));
+    svg.addEventListener("click", () => select(null));
+    els.diagram.replaceChildren(svg);
+    els.minimap.replaceChildren(); // drawn again from the new diagram when it is shown
+    showZoom();
+    updateMap();
+    renderOutput();
+    refreshEditor();
+  }
+
+  /** The diagram as an SVG laid out for `avail` pixels: at the smallest scale (MIN_SCALE) on the page, or at `scale`
+      (1 for an export). { svg, width, height, lay }: its size in diagram units and its rows. */
+  function drawDiagram(avail, scale) {
     const items = pattern.items;
     nums = RR.numbers(pattern);
     linked = new Set();
@@ -479,8 +496,7 @@
     const hasRef = (n) => { let f = false; RR.walk([n], (m) => { if (m.type === "ref") f = true; }); return f; };
     const startW = 30, endW = 30;
     const x0 = MARGIN, left = x0 + startW;
-    const avail = Math.max(300, els.diagram.clientWidth - 20);
-    const room = avail / MIN_SCALE - left - endW - MARGIN; // the track's width per row at the smallest size
+    const room = avail / (scale || MIN_SCALE) - left - endW - MARGIN; // the track's width per row at the smallest size
     const parts = items.map((n) => layoutNode(n, room - 2 * GAP, true)); // a piece wider than a row wraps inside itself
     const spans = parts.length ? rows(parts, room) : [[0, 0]];
     // comments on the start and the end (^ and $ of a verbose regex): over the first and the last row
@@ -502,10 +518,7 @@
     });
     const width = left + Math.max(...lay.map((r) => r.w)) + endW + MARGIN;
     const height = y + MARGIN - 4;
-    const scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, avail / width)); // use the room there is
-    base = { w: width * scale, h: height * scale };                         // its size at 100%; the zoom is on top
-    const svg = s("svg", { width: Math.round(base.w * zoom), height: Math.round(base.h * zoom), viewBox: `0 0 ${width} ${height}`,
-      "data-testid": "rr-diagram", "data-rows": lay.length, onclick: () => select(null) });
+    const svg = s("svg", { viewBox: `0 0 ${width} ${height}` });
     const L = { frames: s("g"), lines: s("g"), shapes: s("g"), labels: s("g"), plus: s("g"), links: s("g"), refs: [], groups: new Map() };
     svg.append(L.frames, L.lines, L.links, L.shapes, L.labels, L.plus);
     const y0 = lay[0].y;
@@ -549,12 +562,7 @@
       }
     });
     drawLinks(L, lay);
-    els.diagram.replaceChildren(svg);
-    els.minimap.replaceChildren(); // drawn again from the new diagram when it is shown
-    showZoom();
-    updateMap();
-    renderOutput();
-    refreshEditor();
+    return { svg, width, height, lay: lay.map((r) => Object.assign({}, r, { bottom: r.y + r.down + STRIP })) };
   }
 
   // --- the view: zoom, drag to pan, and a map of the whole diagram ------------------------------------
@@ -1409,6 +1417,77 @@
     return html;
   }
 
+  // --- export as SVG ------------------------------------------------------------------------------------------
+
+  const SVG_STYLE = ["fill", "fill-opacity", "stroke", "stroke-width", "stroke-dasharray", "stroke-opacity", "stroke-linecap",
+    "stroke-linejoin", "opacity", "font-family", "font-size", "font-weight", "font-style", "text-anchor", "dominant-baseline", "paint-order"];
+
+  /** The diagram laid out for `maxWidth` and cut into pages at most `pageH` tall (0: one page), between rows where it
+      can be. Standalone SVG text for each page: no buttons, the styles written on each element. */
+  function exportSvg(maxWidth, pageH) {
+    const { svg, width, height, lay } = drawDiagram(maxWidth, 1);
+    svg.querySelectorAll(".rr-plus, .rr-add-option, .rr-remove-option, .rr-ghost").forEach((e) => e.remove()); // the editing controls
+    // the page's styles, written on each element (a file has no style sheet): drawn in a hidden canvas to read them
+    const host = h("div", { class: "rr-canvas", style: "position:fixed;left:-99999px;top:0;visibility:hidden" });
+    host.append(svg); document.body.append(host);
+    for (const e of [svg, ...svg.querySelectorAll("*")]) {
+      const cs = getComputedStyle(e);
+      e.setAttribute("style", SVG_STYLE.map((k) => `${k}:${cs.getPropertyValue(k)}`).join(";"));
+      for (const a of ["data-testid", "tabindex", "role", "aria-label"]) e.removeAttribute(a);
+    }
+    const bg = getComputedStyle(els.diagram).backgroundColor;
+    host.remove();
+    svg.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    svg.insertBefore(s("rect", { x: 0, y: -1e5, width, height: 2e5, fill: bg && bg !== "rgba(0, 0, 0, 0)" ? bg : "#fff" }), svg.firstChild);
+    // too wide still (pieces that cannot wrap narrower): drawn smaller to fit; the page length is at that size
+    const k = Math.min(1, maxWidth / width), pageU = pageH / k;
+    // where pages end: before a row that would not fit, or within a row taller than a page
+    const cuts = [0];
+    if (pageH > 0) {
+      let top = 0;
+      lay.forEach((row, r) => {
+        const start = r ? lay[r - 1].bottom : 0, end = r === lay.length - 1 ? height : row.bottom;
+        // a new page for a row that would fit on one; a row taller than a page carries on from where this page is
+        if (end - top > pageU && start > top && end - start <= pageU) { top = start; cuts.push(top); }
+        while (end - top > pageU) { top += pageU; cuts.push(top); }
+      });
+    }
+    cuts.push(height);
+    const out = [];
+    for (let i = 0; i + 1 < cuts.length; i++) {
+      const y = cuts[i], ph = cuts[i + 1] - y;
+      if (ph < 1) continue;
+      Object.entries({ viewBox: `0 ${y} ${width} ${ph}`, width: Math.ceil(width * k), height: Math.ceil(ph * k) }).forEach(([k, v]) => svg.setAttribute(k, v));
+      out.push(`<?xml version="1.0" encoding="UTF-8"?>\n${new XMLSerializer().serializeToString(svg)}\n`);
+    }
+    return { pages: out, width: Math.ceil(width * k), height: Math.ceil(height * k), scale: k };
+  }
+
+  function initSvgExport() {
+    const dialog = document.getElementById("rr-svgDialog"), wIn = document.getElementById("rr-svgWidth"),
+      pIn = document.getElementById("rr-svgPage"), summary = document.getElementById("rr-svgSummary");
+    const values = () => [Math.max(400, +wIn.value || 1000), Math.max(0, +pIn.value || 0)];
+    const describe = () => {
+      const [w, ph] = values(), r = exportSvg(w, ph);
+      summary.textContent = `${r.width} × ${r.height} px` + (r.pages.length > 1 ? `, ${r.pages.length} pages` : ", one page") +
+        (r.scale < 1 ? `; drawn at ${Math.round(r.scale * 100)}%, as some pieces cannot wrap narrower` : "");
+      return r;
+    };
+    document.getElementById("rr-svgOpen").addEventListener("click", () => { describe(); dialog.showModal(); });
+    wIn.addEventListener("input", describe); pIn.addEventListener("input", describe);
+    dialog.addEventListener("click", (e) => { if (e.target === dialog) dialog.close(); });
+    document.getElementById("rr-svgGo").addEventListener("click", () => {
+      const { pages } = describe();
+      const name = (pattern.name || "railroad-regex").replace(/[^\w.-]+/g, "_");
+      pages.forEach((text, i) => setTimeout(() => {
+        const url = URL.createObjectURL(new Blob([text], { type: "image/svg+xml" }));
+        const a = h("a", { href: url, download: pages.length > 1 ? `${name}-page-${i + 1}.svg` : `${name}.svg` });
+        document.body.append(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }, i * 300)); // a moment apart: browsers may drop downloads started together
+    });
+  }
+
   function initDownload() {
     const button = document.getElementById("rr-download");
     if (!/^https?:$/.test(location.protocol)) return;
@@ -1486,6 +1565,7 @@
     for (const e of document.querySelectorAll("[data-testid=rr-version], [data-testid=rr-about-version]")) e.textContent = `v${RR.VERSION}`;
     document.querySelector("[data-testid=rr-logo]").src = document.querySelector("link[rel=icon]").href; // one picture for both
     initDownload();
+    initSvgExport();
     els.plainCols.addEventListener("change", () => { renderExamples(); renderTry(); });
     // Help: the About & help dialog (Escape or a click outside it closes it)
     const about = document.getElementById("rr-about");
@@ -1509,6 +1589,7 @@
     document.body.dataset.ready = "true";
   }
 
-  RR.ui = { get pattern() { return pattern; }, select, render };
+  RR.ui = {
+    exportSvg, get pattern() { return pattern; }, select, render };
   document.addEventListener("DOMContentLoaded", init);
 })(window.RR);

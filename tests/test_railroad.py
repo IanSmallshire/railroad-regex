@@ -1327,3 +1327,38 @@ def test_a_wrapped_group_that_repeats_still_climbs_back(rr):
     rr.set_viewport_size({"width": 1400, "height": 900})
     decode(rr, r"x(?:alpha\d-bravo\d-charlie\d-delta\d-echo\d-foxtrot\d-golf\d-hotel\d-india\d-juliet\d)+after")
     expect(rr.get_by_test_id("rr-inner-rise")).to_have_count(1)          # its loop needs both ends level
+
+
+# --- export as SVG -------------------------------------------------------------------------------------------
+
+def test_the_diagram_exports_as_one_standalone_svg(rr, tmp_path):
+    decode(rr, FORMAT_SPEC)
+    rr.get_by_test_id("rr-svg-open").click()
+    expect(rr.get_by_test_id("rr-svg-summary")).to_contain_text("one page")
+    with rr.expect_download() as d:
+        rr.get_by_test_id("rr-svg-go").click()
+    path = tmp_path / d.value.suggested_filename
+    d.value.save_as(path)
+    assert path.suffix == ".svg"
+    text = path.read_text()
+    assert text.startswith("<?xml") and 'xmlns="http://www.w3.org/2000/svg"' in text
+    assert "align" in text and "any character" in text and "rr-plus" not in text and "+ option" not in text and "data-testid" not in text
+    import xml.etree.ElementTree as ET
+    root = ET.fromstring(text)                                           # well-formed
+    assert int(root.get("width")) <= 1100
+    assert "stroke:" in root.find(".//{http://www.w3.org/2000/svg}path").get("style")   # styles go with it
+
+
+def test_the_svg_export_wraps_to_the_width_and_splits_into_pages(rr):
+    decode(rr, URL_RULE)
+    one = rr.evaluate("RR.ui.exportSvg(900, 0)")
+    pages = rr.evaluate("RR.ui.exportSvg(900, 1200)")
+    assert len(one["pages"]) == 1 and one["width"] <= 900
+    assert len(pages["pages"]) >= -(-one["height"] // 1200) > 1
+    heights = [int(re.search(r'<svg[^>]* height="(\d+)"', p).group(1)) for p in pages["pages"]]
+    widths = {int(re.search(r'<svg[^>]* width="(\d+)"', p).group(1)) for p in pages["pages"]}
+    assert all(h <= 1201 for h in heights) and sum(heights) >= one["height"] - len(heights) and widths == {one["width"]}
+    rr.get_by_test_id("rr-svg-open").click()
+    rr.get_by_test_id("rr-svg-width").fill("900")
+    rr.get_by_test_id("rr-svg-page").fill("1200")
+    expect(rr.get_by_test_id("rr-svg-summary")).to_contain_text(f"{len(pages['pages'])} pages")

@@ -307,3 +307,7 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
 .rr-buttons-col { display: flex; flex-direction: column; gap: 0.3rem; }
 .rr-verbose-dialog { width: min(76rem, calc(100vw - 2rem)); }
 .rr-verbose-dialog .rr-verbose { max-height: calc(100vh - 12rem); font-size: 0.8rem; margin-bottom: 0.8rem; }
+.rr-svg-dialog { width: min(34rem, calc(100vw - 2rem)); }
+.rr-svg-form { display: flex; flex-direction: column; gap: 0.5rem; }
+.rr-svg-form input[type=number] { width: 6rem; }
+.rr-svg-summary { margin: 0.2rem 0; font-weight: 600; }
