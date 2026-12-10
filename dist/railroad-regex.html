@@ -381,7 +381,7 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
 (function (RR) {
   "use strict";
 
-  RR.VERSION = "0.2.0"; // keep in step with pyproject.toml (a test checks)
+  RR.VERSION = "0.2.1"; // keep in step with pyproject.toml (a test checks)
 
   let nextId = 1;
   RR.newId = () => `n${nextId++}`;
@@ -3442,6 +3442,8 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
       <dl class="rr-about-facts">
         <dt>Version</dt><dd data-testid="rr-about-version"></dd>
         <dt>Author</dt><dd data-testid="rr-about-author">Ian Smallshire</dd>
+        <dt>Online</dt><dd><a href="https://iansmallshire.github.io/railroad-regex/" target="_blank" rel="noopener noreferrer"
+          data-testid="rr-about-online">iansmallshire.github.io/railroad-regex</a> <small>(the latest version)</small></dd>
         <dt>Source</dt><dd><a href="https://github.com/IanSmallshire/railroad-regex" target="_blank" rel="noopener noreferrer"
           data-testid="rr-about-repo">github.com/IanSmallshire/railroad-regex</a> <small>(needs internet)</small></dd>
         <dt>Licence</dt><dd>MIT licence.</dd>

@@ -1609,3 +1609,10 @@ def test_covered_options_are_checked_again_after_each_change(rr):
     expect(marks).to_have_count(1)                                      # a7: a[0-9] does
     rr.get_by_test_id("rr-choice-edit").click()
     expect(rr.get_by_test_id("rr-choice-menu-remove-covered")).to_contain_text("Remove the 1 covered option")
+
+
+def test_help_links_to_the_online_page(rr):
+    rr.locator("#rr-help").click()
+    link = rr.get_by_test_id("rr-about-online")
+    expect(link).to_be_visible()
+    expect(link).to_have_attribute("href", "https://iansmallshire.github.io/railroad-regex/")

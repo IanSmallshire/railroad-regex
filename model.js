@@ -15,7 +15,7 @@
 (function (RR) {
   "use strict";
 
-  RR.VERSION = "0.2.0"; // keep in step with pyproject.toml (a test checks)
+  RR.VERSION = "0.2.1"; // keep in step with pyproject.toml (a test checks)
 
   let nextId = 1;
   RR.newId = () => `n${nextId++}`;
