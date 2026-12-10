@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Railroad regex builder</title>
+  <title>Regex Railroad</title>
   <!-- favicon: a railroad track with a piece and a bypass over it (in the page, so a downloaded copy keeps it) -->
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%232b2d30'/><path d='M8 20q3 0 3-3v-5q0-3 3-3h4q3 0 3 3v5q0 3 3 3' fill='none' stroke='%23a371f7' stroke-width='2.2'/><path d='M4 20H28' stroke='%238c8f96' stroke-width='2.2'/><rect x='10.5' y='15.5' width='11' height='9' rx='4.5' fill='%233574f0'/><circle cx='4.5' cy='20' r='2.6' fill='%23dfe1e5'/><circle cx='27.5' cy='20' r='2.6' fill='none' stroke='%23dfe1e5' stroke-width='1.6'/></svg>">
   <link rel="stylesheet" href="style.css">
@@ -14,28 +14,28 @@
   <header class="rr-header">
     <img class="rr-logo" data-testid="rr-logo" alt="" width="44" height="44"> <!-- the favicon, larger (set from it) -->
     <div class="rr-header-text">
-      <h1>Railroad regex builder <span class="rr-version" data-testid="rr-version"></span></h1>
+      <h1>Regex Railroad <span class="rr-version" data-testid="rr-version"></span></h1>
       <p>Build a naming pattern from left to right without writing regex. Click a grey <b>+</b> to add a piece, click a piece to change it.</p>
     </div>
     <button type="button" id="rr-download" class="rr-download" data-testid="rr-download" hidden
       title="Save this page as one HTML file that works offline. Your diagram is not included.">⬇ Download page</button>
-    <button type="button" id="rr-help" class="rr-help-tab" data-testid="rr-help" title="About the Railroad regex builder and help"
+    <button type="button" id="rr-help" class="rr-help-tab" data-testid="rr-help" title="About Regex Railroad and help"
       aria-haspopup="dialog">Help</button>
   </header>
 
   <!-- About & help -->
   <dialog id="rr-about" class="rr-about" data-testid="rr-about" aria-labelledby="rr-about-title">
-    <h2 id="rr-about-title">About the Railroad regex builder</h2>
+    <h2 id="rr-about-title">About Regex Railroad</h2>
     <section data-testid="rr-about-about">
-      <p><strong>Railroad regex builder</strong> is a single page that runs completely offline, with no dependencies:
+      <p><strong>Regex Railroad</strong> is a single page that runs completely offline, with no dependencies:
         open <code>index.html</code> straight from disk. Nothing you type or paste leaves this machine.</p>
       <dl class="rr-about-facts">
         <dt>Version</dt><dd data-testid="rr-about-version"></dd>
         <dt>Author</dt><dd data-testid="rr-about-author">Ian Smallshire</dd>
-        <dt>Online</dt><dd><a href="https://iansmallshire.github.io/railroad-regex/" target="_blank" rel="noopener noreferrer"
-          data-testid="rr-about-online">iansmallshire.github.io/railroad-regex</a> <small>(the latest version)</small></dd>
-        <dt>Source</dt><dd><a href="https://github.com/IanSmallshire/railroad-regex" target="_blank" rel="noopener noreferrer"
-          data-testid="rr-about-repo">github.com/IanSmallshire/railroad-regex</a> <small>(needs internet)</small></dd>
+        <dt>Online</dt><dd><a href="https://iansmallshire.github.io/regex-railroad/" target="_blank" rel="noopener noreferrer"
+          data-testid="rr-about-online">iansmallshire.github.io/regex-railroad</a> <small>(the latest version)</small></dd>
+        <dt>Source</dt><dd><a href="https://github.com/IanSmallshire/regex-railroad" target="_blank" rel="noopener noreferrer"
+          data-testid="rr-about-repo">github.com/IanSmallshire/regex-railroad</a> <small>(needs internet)</small></dd>
         <dt>Licence</dt><dd>MIT licence.</dd>
       </dl>
     </section>

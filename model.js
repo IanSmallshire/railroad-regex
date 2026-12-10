@@ -1,4 +1,4 @@
-/* Railroad regex builder: the model and everything computed from it (no DOM).
+/* Regex Railroad: the model and everything computed from it (no DOM).
 
    A pattern is a sequence of pieces. Each piece:
      { id, type: "text" | "choice" | "group" | "chars" | "any" | "raw", min, max (null = no limit), ... }

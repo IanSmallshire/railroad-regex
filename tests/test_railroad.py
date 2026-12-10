@@ -1,4 +1,4 @@
-"""Railroad regex builder: build a regex from a railroad diagram without writing regex."""
+"""Regex Railroad: build a regex from a railroad diagram without writing regex."""
 
 import re
 from pathlib import Path
@@ -1093,7 +1093,7 @@ def test_help_shows_the_author_and_why(rr):
     expect(rr.get_by_test_id("rr-about-why")).to_contain_text("see the structure of a complex regex")
     expect(rr.get_by_test_id("rr-about-why")).to_contain_text("give a list of example strings and build the framework of a regex")
     expect(rr.get_by_test_id("rr-about-origin")).to_contain_text("AzureAnon")
-    expect(rr.get_by_test_id("rr-about-repo")).to_have_attribute("href", "https://github.com/IanSmallshire/railroad-regex")
+    expect(rr.get_by_test_id("rr-about-repo")).to_have_attribute("href", "https://github.com/IanSmallshire/regex-railroad")
     rr.get_by_test_id("rr-about-close").click()
     expect(about).to_be_hidden()
 
@@ -1211,7 +1211,7 @@ def test_download_page_saves_one_working_html_file(page, served, tmp_path):
         button.click()
     download = info.value
     version = page.evaluate("RR.VERSION")
-    assert download.suggested_filename == f"railroad-regex-v{version}.html"
+    assert download.suggested_filename == f"regex-railroad-v{version}.html"
     saved = tmp_path / download.suggested_filename
     download.save_as(saved)
     # the file on its own: everything is in it, it works offline, with no download button (it is already saved)
@@ -1410,7 +1410,7 @@ def test_dist_works_on_its_own(page):
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.route("**/*.css", lambda r: r.abort()); page.route("**/*.js", lambda r: r.abort())   # nothing fetched beside it
-    page.goto((root / "dist" / "railroad-regex.html").as_uri())
+    page.goto((root / "dist" / "regex-railroad.html").as_uri())
     page.wait_for_selector("body[data-ready=true]")
     page.get_by_test_id("rr-input").fill("^ab[0-9]+$")
     page.get_by_test_id("rr-explain-go").click()
@@ -1828,4 +1828,4 @@ def test_help_links_to_the_online_page(rr):
     rr.locator("#rr-help").click()
     link = rr.get_by_test_id("rr-about-online")
     expect(link).to_be_visible()
-    expect(link).to_have_attribute("href", "https://iansmallshire.github.io/railroad-regex/")
+    expect(link).to_have_attribute("href", "https://iansmallshire.github.io/regex-railroad/")

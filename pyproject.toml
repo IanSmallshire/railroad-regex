@@ -1,5 +1,5 @@
 [project]
-name = "railroad-regex"
+name = "regex-railroad"
 version = "0.2.3"
 description = "Design a regex as a railroad diagram: a single offline HTML page."
 requires-python = ">=3.11"

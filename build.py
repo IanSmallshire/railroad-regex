@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build dist/railroad-regex.html: the page as one file, the style sheet and scripts written into it.
+"""Build dist/regex-railroad.html: the page as one file, the style sheet and scripts written into it.
 
 The same as the page's Download button does. Usage: python3 build.py [--check]
 (--check: exit 1 if dist/ is not what the sources build, without writing).
@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-DIST = ROOT / "dist" / "railroad-regex.html"
+DIST = ROOT / "dist" / "regex-railroad.html"
 
 
 def build() -> str:

@@ -186,7 +186,7 @@ wheels = [
 ]
 
 [[package]]
-name = "railroad-regex"
+name = "regex-railroad"
 version = "0.2.3"
 source = { virtual = "." }
 

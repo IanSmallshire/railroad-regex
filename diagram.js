@@ -1,4 +1,4 @@
-/* Railroad regex builder: the diagram (SVG), the selected-piece pane, the output panes and building from examples.
+/* Regex Railroad: the diagram (SVG), the selected-piece pane, the output panes and building from examples.
    Each top-level piece has a section colour, shared by the strip under it in the diagram, its part of the regex and
    the characters it matched in the examples. */
 (function (RR) {
@@ -1908,7 +1908,7 @@
     dialog.addEventListener("click", (e) => { if (e.target === dialog) dialog.close(); });
     document.getElementById("rr-svgGo").addEventListener("click", () => {
       const { pages } = describe();
-      const name = (pattern.name || "railroad-regex").replace(/[^\w.-]+/g, "_");
+      const name = (pattern.name || "regex-railroad").replace(/[^\w.-]+/g, "_");
       pages.forEach((text, i) => setTimeout(() => {
         const url = URL.createObjectURL(new Blob([text], { type: "image/svg+xml" }));
         const a = h("a", { href: url, download: pages.length > 1 ? `${name}-page-${i + 1}.svg` : `${name}.svg` });
@@ -1927,7 +1927,7 @@
       button.disabled = true;
       try {
         const url = URL.createObjectURL(new Blob([await singleFile()], { type: "text/html;charset=utf-8" }));
-        const a = h("a", { href: url, download: `railroad-regex-v${RR.VERSION}.html` });
+        const a = h("a", { href: url, download: `regex-railroad-v${RR.VERSION}.html` });
         document.body.append(a); a.click(); a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
         button.textContent = "✓ Saved";
