@@ -1474,11 +1474,7 @@ def test_which_options_another_option_covers(rr, source, covered):
 
 def test_covered_options_are_marked_and_can_be_removed(rr):
     decode(rr, COVERED)
-    expect(rr.get_by_test_id("rr-covered")).to_have_count(0)            # only when asked
-    rr.get_by_test_id("rr-choice-edit").click()
-    expect(rr.get_by_test_id("rr-choice-menu-check")).to_contain_text("2 fixed-text options")
-    rr.get_by_test_id("rr-choice-menu-check").click()
-    marks = rr.get_by_test_id("rr-covered")
+    marks = rr.get_by_test_id("rr-covered")                             # checked without being asked
     expect(marks).to_have_count(2)
     assert "matched by option 1" in marks.first.locator("title").text_content()
     marks.first.click()
@@ -1597,3 +1593,17 @@ def test_move_buttons_are_icons(rr):
     expect(rr.get_by_test_id("rr-move-left")).to_be_disabled()           # first now
     rr.get_by_test_id("rr-move-right").click()
     expect(rr.get_by_test_id("rr-regex")).to_have_text("loc-01")
+
+
+def test_covered_options_are_checked_again_after_each_change(rr):
+    decode(rr, r"(?:ab|a[a-z]|xy)")
+    marks = rr.get_by_test_id("rr-covered")
+    expect(marks).to_have_count(1)                                      # ab: a[a-z] matches it
+    node(rr, "a–z").click()
+    rr.get_by_test_id("rr-lower").uncheck(); rr.get_by_test_id("rr-digits").check()
+    expect(marks).to_have_count(0)                                      # a[0-9] does not
+    node(rr, "xy").click()
+    rr.get_by_test_id("rr-text").fill("a7")
+    expect(marks).to_have_count(1)                                      # a7: a[0-9] does
+    rr.get_by_test_id("rr-choice-edit").click()
+    expect(rr.get_by_test_id("rr-choice-menu-remove-covered")).to_contain_text("Remove the 1 covered option")

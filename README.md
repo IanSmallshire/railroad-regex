@@ -134,10 +134,10 @@ match highlights it in the diagram.
   option or "nothing", put it in a group, select it, or delete it. **Convert to characters** is also in the Selected
   piece pane. The characters are the kinds in its options, and the length runs from its shortest option to its
   longest, so `(?:6|65|7)` becomes `[0-9]{1,2}`.
-- **Covered options:** **edit ▾ → Check for covered options** marks with an orange **!** each fixed-text option
-  that another option of the same one of already matches (hover it to see which). Click a mark to remove that
-  option, or use **Remove the covered options**. When only one option is left, its pieces go back in line. The
-  Selected piece pane notes covered options too.
+- **Covered options:** each fixed-text option of a one of that another option already matches is marked with an
+  orange **!** (hover it to see which). This is worked out again after every change. Click a mark to remove that
+  option, or use **edit ▾ → Remove the covered options**. When only one option is left, its pieces go back in line.
+  The Selected piece pane notes covered options too.
 - **Merge into text:** Shift+click to select adjacent text pieces, then press **Merge into text** to make them one
   text piece (`loc`, `-`, `01` becomes `loc-01`). Each must occur a fixed number of times.
 - **Merge into characters:** Shift+click to select adjacent pieces, then press **Merge into characters**. Their

@@ -168,9 +168,6 @@
     };
   }
 
-  // one ofs whose options covered by another option are marked (with "!"), by id: asked for from their edit menu
-  const marked = new Set();
-
   // per render: capture numbers, and the groups a "same text again" piece points at
   let nums = new Map(), linked = new Set();
   const refLabel = (n) => {
@@ -298,8 +295,8 @@
     const addW = textWidth("+ option", SANS) + PAD * 2;
     const add = { w: addW, up: 10, down: 10 };
     const editW = 40, tabW = textWidth("one of ▾", "600 11px system-ui, sans-serif") + 8;
-    // marking options another option covers: a "!" after each one so marked
-    const covered = marked.has(n.id) ? new Map(RR.coveredOptions(n).map((c) => [c.index, c])) : new Map();
+    // options another option covers get a "!" after them: worked out on every drawing, so after any change inside
+    const covered = new Map(RR.coveredOptions(n).map((c) => [c.index, c]));
     const MW = covered.size ? 24 : 0;
     const W = Math.max(addW, tabW + editW + 12 - 2 * ARC, ...branches.map((b) => b.w + MW + (b.empty ? 0 : XW))); // filled branches get a red × at their end
     const offsets = [0];
@@ -1057,19 +1054,15 @@
     let keep = n.options.filter((o) => !lists.includes(o));
     const unwrap = where && keep.length === 1 && keep[0].length && n.min === 1 && n.max === 1 && !n.note;
     change(() => { if (unwrap) where.list.splice(where.index, 1, ...keep[0]); else n.options = keep; });
-    if (unwrap) { marked.delete(n.id); select(null); } else select(n.id);
+    if (unwrap) select(null); else select(n.id);
   }
 
-  /** The edit menu's items for checking which fixed-text options another option already matches. */
+  /** The menu item removing the options another option already matches (marked "!"), or saying there are none. */
   function coveredItems(n, item) {
     const found = RR.coveredOptions(n);
-    if (marked.has(n.id)) return [
-      item("Stop marking covered options", "take the ! marks off", () => { marked.delete(n.id); render(); }, "rr-choice-menu-check"),
-      ...(found.length ? [item(`Remove the ${found.length} covered option${found.length > 1 ? "s" : ""}`, "what the one of matches stays the same",
-        () => removeCovered(n), "rr-choice-menu-remove-covered")] : [])];
-    return [item("Check for covered options", found.length
-      ? `${found.length} fixed-text option${found.length > 1 ? "s are" : " is"} matched by another option too: mark ${found.length > 1 ? "them" : "it"} with !`
-      : "fixed-text options another option matches too: none here", () => { marked.add(n.id); render(); }, "rr-choice-menu-check")];
+    return [item(found.length ? `Remove the ${found.length} covered option${found.length > 1 ? "s" : ""}` : "No covered options",
+      found.length ? "marked !: another option matches them too, so what the one of matches stays the same"
+        : "no fixed-text option is matched by another option too", () => removeCovered(n), "rr-choice-menu-remove-covered", !found.length)];
   }
 
   /** The menu of a "!" mark: remove the covered option, or keep it. */
