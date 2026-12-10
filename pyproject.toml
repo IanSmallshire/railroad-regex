@@ -1,6 +1,6 @@
 [project]
 name = "regex-railroad"
-version = "0.2.4"
+version = "0.2.5"
 description = "Design a regex as a railroad diagram: a single offline HTML page."
 requires-python = ">=3.11"
 dependencies = []
