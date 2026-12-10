@@ -976,6 +976,85 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
     return out;
   };
 
+  /** An option as pieces to compare one by one: plain text split into its characters ("ab" -> "a", "b"). */
+  function units(option) {
+    const out = [];
+    for (const n of option) {
+      if (n.type === "text" && n.min === 1 && n.max === 1 && !n.lazy && n.text.length > 1) {
+        Array.from(n.text).forEach((ch, k) => out.push(RR.make("text", k === 0 && n.note ? { text: ch, note: n.note } : { text: ch })));
+      } else out.push(n);
+    }
+    return out;
+  }
+
+  /** Neighbouring plain text pieces back into one (new pieces: the ones given are left as they are), comments joined. */
+  function joinText(nodes) {
+    const out = [];
+    const plain = (x) => x && x.type === "text" && x.min === 1 && x.max === 1 && !x.lazy;
+    for (const n of nodes) {
+      const last = out[out.length - 1];
+      if (plain(n) && plain(last)) {
+        const t = RR.make("text", { text: last.text + n.text });
+        const notes = [last.note, n.note].filter(Boolean);
+        if (notes.length) t.note = notes.join("; ");
+        out[out.length - 1] = t;
+      } else out.push(n);
+    }
+    return out;
+  }
+
+  /** How many pieces (text counted by its characters) the options all start with (a) and all end with (b). */
+  function shared(options) {
+    const us = options.map(units);
+    const keys = us.map((o) => o.map((n) => RR.toRegexBody([n])));
+    const shortest = Math.min(...us.map((o) => o.length));
+    let a = 0;
+    while (a < shortest && keys.every((k) => k[a] === keys[0][a])) a++;
+    let b = 0;
+    while (b < shortest - a && keys.every((k) => k[k.length - 1 - b] === keys[0][keys[0].length - 1 - b])) b++;
+    return { a, b, us };
+  }
+
+  /** Options of a one of (all, or those at `indexes`) that start and/or end with the same pieces, made one option:
+      the shared start, a one of the parts that differ, the shared end. { options (the one of's new options), start,
+      end, indexes } or null when they share nothing. What the one of matches stays the same. */
+  RR.pullOutCommon = function (choice, indexes) {
+    const idx = Array.from(new Set(indexes || choice.options.map((_, i) => i))).sort((x, y) => x - y);
+    if (idx.length < 2) return null;
+    const { a, b, us } = shared(idx.map((i) => choice.options[i]));
+    if (!a && !b) return null;
+    const first = us[0];
+    const start = joinText(first.slice(0, a)), end = joinText(first.slice(first.length - b));
+    const middles = [], seen = new Set();
+    for (const o of us) {
+      const m = joinText(o.slice(a, o.length - b));
+      const k = RR.toRegexBody(m);
+      if (!seen.has(k)) { seen.add(k); middles.push(m); }
+    }
+    const inner = middles.length === 1 ? middles[0] : [RR.make("choice", { options: middles })];
+    const options = [];
+    choice.options.forEach((o, i) => {
+      if (i === idx[0]) options.push([...start, ...inner, ...end]);
+      else if (!idx.includes(i)) options.push(o);
+    });
+    return { options, start, end, indexes: idx };
+  };
+
+  /** The options that share the most at their start and end (counting text by its characters): indexes, or null
+      when no two options share anything. Grown from the best pair while what they share stays as long. */
+  RR.bestPullOut = function (choice) {
+    const n = choice.options.length;
+    const size = (ix) => { const s = shared(ix.map((i) => choice.options[i])); return s.a + s.b; };
+    let best = null, most = 0;
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+      const k = size([i, j]);
+      if (k > most) { most = k; best = [i, j]; }
+    }
+    if (!best) return null;
+    for (let i = 0; i < n; i++) if (!best.includes(i) && size([...best, i]) === most) best.push(i);
+    return best.sort((x, y) => x - y);
+  };
+
   /** A run of text pieces, each a fixed number of times, as one text piece ("ab", "c"{2} -> "abcc"), their comments
       kept; null if any is not text or repeats a varying number of times. */
   RR.mergeText = function (nodes) {
@@ -2677,6 +2756,48 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
         : "no fixed-text option is matched by another option too", () => removeCovered(n), "rr-choice-menu-remove-covered", !found.length)];
   }
 
+  /** "options 1, 2 and 4" */
+  function optionWords(idx) {
+    const ns = idx.map((i) => i + 1);
+    return `option${ns.length > 1 ? "s" : ""} ${ns.length > 1 ? `${ns.slice(0, -1).join(", ")} and ${ns[ns.length - 1]}` : ns[0]}`;
+  }
+
+  /** "this-[a-z]{2}-…-fd-[0-9]{4}": what pulling out leaves around the parts that differ. */
+  function pulledWords(r) {
+    return `${RR.toRegexBody(r.start)}…${RR.toRegexBody(r.end)}`;
+  }
+
+  /** The menu items pulling out what options share at their start and end: from all of them, and from the options
+      that share the most when that is not all of them. */
+  function pullOutItems(n, item) {
+    const all = RR.pullOutCommon(n);
+    const best = RR.bestPullOut(n);
+    const some = best && best.length < n.options.length ? RR.pullOutCommon(n, best) : null;
+    const items = [item(all ? "Pull out the common start/end" : "No common start/end",
+      all ? `${pulledWords(all)}: one path with a one of for the parts that differ`
+        : some ? "the options do not all start or end the same" : "no two options start or end the same",
+      () => pullOut(n, null), "rr-pull-out", !all)];
+    if (some) items.push(item(`Pull out from ${optionWords(best)}`, `${pulledWords(some)}: they share the most`,
+      () => pullOut(n, best), "rr-pull-out-some"));
+    return items;
+  }
+
+  /** Make the options (all, or those at `indexes`) one path: their shared start, a one of the rest, their shared end
+      (one undo step). With one option left, the one of goes: its pieces back in line, or a group if it repeats. */
+  function pullOut(n, indexes) {
+    const r = RR.pullOutCommon(n, indexes);
+    const where = RR.find(pattern.items, n.id);
+    if (!r || !where) return;
+    if (r.options.length > 1) { change(() => { n.options = r.options; }); select(n.id); return; }
+    const pieces = r.options[0];
+    if (n.min === 1 && n.max === 1 && !n.note) { change(() => where.list.splice(where.index, 1, ...pieces)); select(null); return; }
+    const g = RR.make("group", { items: pieces, min: n.min, max: n.max });
+    if (n.lazy) g.lazy = true;
+    if (n.note) g.note = n.note;
+    change(() => where.list.splice(where.index, 1, g));
+    select(g.id);
+  }
+
   /** The menu of a "!" mark: remove the covered option, or keep it. */
   function openCoveredMenu(n, list, cov, anchor) {
     closeMenu();
@@ -2737,7 +2858,7 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
     if (n.type === "choice") {
       const c = RR.toChars([n]);
       items.push(item("Convert to characters", c ? RR.toRegexBody([c]) : "not possible for these options", () => toChars(at.list, at.index, 1), "rr-ctx-chars", !c),
-        ...coveredItems(n, item), item("Add an option", "", () => addOption(n, anchorFor()), "rr-ctx-add-option"));
+        ...pullOutItems(n, item), ...coveredItems(n, item), item("Add an option", "", () => addOption(n, anchorFor()), "rr-ctx-add-option"));
     }
     if (!RR.fixed(n)) {
       if (n.min === 1 && n.max === 1) items.push(item("Make optional", "it can be left out", () => change(() => Object.assign(n, { min: 0, max: 1 })), "rr-ctx-optional"),
@@ -2762,6 +2883,7 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
       h("div", { class: "rr-menu-title" }, "One of"),
       item("Convert to characters", c ? `${RR.toRegexBody([c])}: ${RR.describeNode(c)}` : charsHint([n], ""),
         () => { const w = where(); if (w) toChars(w.list, w.index, 1); }, "rr-choice-menu-chars", !c),
+      ...pullOutItems(n, item),
       ...coveredItems(n, item),
       item("Add an option", "another branch, starting with a piece you pick", () => addOption(n, anchor), "rr-choice-menu-add"),
       item("Add “nothing”", "so the whole one of can be left out", () => { change(() => n.options.push([])); select(n.id); }, "rr-choice-menu-nothing"),
@@ -3062,7 +3184,9 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
         h("small", {}, "Edit an option in the diagram: click its pieces, or its + to add more."),
         h("div", { class: "rr-row" }, h("button", { type: "button", class: "rr-small", "data-testid": "rr-choice-to-chars", disabled: !RR.charsSpan([n]),
           onclick: () => toChars(at.list, at.index, 1) }, "Convert to characters")),
-        h("small", { "data-testid": "rr-choice-to-chars-hint" }, charsHint([n], "Convert to"))));
+        h("small", { "data-testid": "rr-choice-to-chars-hint" }, charsHint([n], "Convert to")),
+        h("div", { class: "rr-row" }, pullOutItems(n, (label, words, act, testid, disabled) => h("button", { type: "button", class: "rr-small",
+          "data-testid": `${testid}-button`, disabled: !!disabled, title: words, onclick: act }, label)))));
     }
     if (!RR.fixed(n)) body.push(repeatEditor(n));
     body.push(h("div", { class: "rr-field" }, h("label", { for: "rr-note" }, "Comment"),

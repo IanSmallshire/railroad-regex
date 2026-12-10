@@ -1065,6 +1065,48 @@
         : "no fixed-text option is matched by another option too", () => removeCovered(n), "rr-choice-menu-remove-covered", !found.length)];
   }
 
+  /** "options 1, 2 and 4" */
+  function optionWords(idx) {
+    const ns = idx.map((i) => i + 1);
+    return `option${ns.length > 1 ? "s" : ""} ${ns.length > 1 ? `${ns.slice(0, -1).join(", ")} and ${ns[ns.length - 1]}` : ns[0]}`;
+  }
+
+  /** "this-[a-z]{2}-…-fd-[0-9]{4}": what pulling out leaves around the parts that differ. */
+  function pulledWords(r) {
+    return `${RR.toRegexBody(r.start)}…${RR.toRegexBody(r.end)}`;
+  }
+
+  /** The menu items pulling out what options share at their start and end: from all of them, and from the options
+      that share the most when that is not all of them. */
+  function pullOutItems(n, item) {
+    const all = RR.pullOutCommon(n);
+    const best = RR.bestPullOut(n);
+    const some = best && best.length < n.options.length ? RR.pullOutCommon(n, best) : null;
+    const items = [item(all ? "Pull out the common start/end" : "No common start/end",
+      all ? `${pulledWords(all)}: one path with a one of for the parts that differ`
+        : some ? "the options do not all start or end the same" : "no two options start or end the same",
+      () => pullOut(n, null), "rr-pull-out", !all)];
+    if (some) items.push(item(`Pull out from ${optionWords(best)}`, `${pulledWords(some)}: they share the most`,
+      () => pullOut(n, best), "rr-pull-out-some"));
+    return items;
+  }
+
+  /** Make the options (all, or those at `indexes`) one path: their shared start, a one of the rest, their shared end
+      (one undo step). With one option left, the one of goes: its pieces back in line, or a group if it repeats. */
+  function pullOut(n, indexes) {
+    const r = RR.pullOutCommon(n, indexes);
+    const where = RR.find(pattern.items, n.id);
+    if (!r || !where) return;
+    if (r.options.length > 1) { change(() => { n.options = r.options; }); select(n.id); return; }
+    const pieces = r.options[0];
+    if (n.min === 1 && n.max === 1 && !n.note) { change(() => where.list.splice(where.index, 1, ...pieces)); select(null); return; }
+    const g = RR.make("group", { items: pieces, min: n.min, max: n.max });
+    if (n.lazy) g.lazy = true;
+    if (n.note) g.note = n.note;
+    change(() => where.list.splice(where.index, 1, g));
+    select(g.id);
+  }
+
   /** The menu of a "!" mark: remove the covered option, or keep it. */
   function openCoveredMenu(n, list, cov, anchor) {
     closeMenu();
@@ -1125,7 +1167,7 @@
     if (n.type === "choice") {
       const c = RR.toChars([n]);
       items.push(item("Convert to characters", c ? RR.toRegexBody([c]) : "not possible for these options", () => toChars(at.list, at.index, 1), "rr-ctx-chars", !c),
-        ...coveredItems(n, item), item("Add an option", "", () => addOption(n, anchorFor()), "rr-ctx-add-option"));
+        ...pullOutItems(n, item), ...coveredItems(n, item), item("Add an option", "", () => addOption(n, anchorFor()), "rr-ctx-add-option"));
     }
     if (!RR.fixed(n)) {
       if (n.min === 1 && n.max === 1) items.push(item("Make optional", "it can be left out", () => change(() => Object.assign(n, { min: 0, max: 1 })), "rr-ctx-optional"),
@@ -1150,6 +1192,7 @@
       h("div", { class: "rr-menu-title" }, "One of"),
       item("Convert to characters", c ? `${RR.toRegexBody([c])}: ${RR.describeNode(c)}` : charsHint([n], ""),
         () => { const w = where(); if (w) toChars(w.list, w.index, 1); }, "rr-choice-menu-chars", !c),
+      ...pullOutItems(n, item),
       ...coveredItems(n, item),
       item("Add an option", "another branch, starting with a piece you pick", () => addOption(n, anchor), "rr-choice-menu-add"),
       item("Add “nothing”", "so the whole one of can be left out", () => { change(() => n.options.push([])); select(n.id); }, "rr-choice-menu-nothing"),
@@ -1450,7 +1493,9 @@
         h("small", {}, "Edit an option in the diagram: click its pieces, or its + to add more."),
         h("div", { class: "rr-row" }, h("button", { type: "button", class: "rr-small", "data-testid": "rr-choice-to-chars", disabled: !RR.charsSpan([n]),
           onclick: () => toChars(at.list, at.index, 1) }, "Convert to characters")),
-        h("small", { "data-testid": "rr-choice-to-chars-hint" }, charsHint([n], "Convert to"))));
+        h("small", { "data-testid": "rr-choice-to-chars-hint" }, charsHint([n], "Convert to")),
+        h("div", { class: "rr-row" }, pullOutItems(n, (label, words, act, testid, disabled) => h("button", { type: "button", class: "rr-small",
+          "data-testid": `${testid}-button`, disabled: !!disabled, title: words, onclick: act }, label)))));
     }
     if (!RR.fixed(n)) body.push(repeatEditor(n));
     body.push(h("div", { class: "rr-field" }, h("label", { for: "rr-note" }, "Comment"),

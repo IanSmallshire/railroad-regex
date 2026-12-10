@@ -610,6 +610,85 @@
     return out;
   };
 
+  /** An option as pieces to compare one by one: plain text split into its characters ("ab" -> "a", "b"). */
+  function units(option) {
+    const out = [];
+    for (const n of option) {
+      if (n.type === "text" && n.min === 1 && n.max === 1 && !n.lazy && n.text.length > 1) {
+        Array.from(n.text).forEach((ch, k) => out.push(RR.make("text", k === 0 && n.note ? { text: ch, note: n.note } : { text: ch })));
+      } else out.push(n);
+    }
+    return out;
+  }
+
+  /** Neighbouring plain text pieces back into one (new pieces: the ones given are left as they are), comments joined. */
+  function joinText(nodes) {
+    const out = [];
+    const plain = (x) => x && x.type === "text" && x.min === 1 && x.max === 1 && !x.lazy;
+    for (const n of nodes) {
+      const last = out[out.length - 1];
+      if (plain(n) && plain(last)) {
+        const t = RR.make("text", { text: last.text + n.text });
+        const notes = [last.note, n.note].filter(Boolean);
+        if (notes.length) t.note = notes.join("; ");
+        out[out.length - 1] = t;
+      } else out.push(n);
+    }
+    return out;
+  }
+
+  /** How many pieces (text counted by its characters) the options all start with (a) and all end with (b). */
+  function shared(options) {
+    const us = options.map(units);
+    const keys = us.map((o) => o.map((n) => RR.toRegexBody([n])));
+    const shortest = Math.min(...us.map((o) => o.length));
+    let a = 0;
+    while (a < shortest && keys.every((k) => k[a] === keys[0][a])) a++;
+    let b = 0;
+    while (b < shortest - a && keys.every((k) => k[k.length - 1 - b] === keys[0][keys[0].length - 1 - b])) b++;
+    return { a, b, us };
+  }
+
+  /** Options of a one of (all, or those at `indexes`) that start and/or end with the same pieces, made one option:
+      the shared start, a one of the parts that differ, the shared end. { options (the one of's new options), start,
+      end, indexes } or null when they share nothing. What the one of matches stays the same. */
+  RR.pullOutCommon = function (choice, indexes) {
+    const idx = Array.from(new Set(indexes || choice.options.map((_, i) => i))).sort((x, y) => x - y);
+    if (idx.length < 2) return null;
+    const { a, b, us } = shared(idx.map((i) => choice.options[i]));
+    if (!a && !b) return null;
+    const first = us[0];
+    const start = joinText(first.slice(0, a)), end = joinText(first.slice(first.length - b));
+    const middles = [], seen = new Set();
+    for (const o of us) {
+      const m = joinText(o.slice(a, o.length - b));
+      const k = RR.toRegexBody(m);
+      if (!seen.has(k)) { seen.add(k); middles.push(m); }
+    }
+    const inner = middles.length === 1 ? middles[0] : [RR.make("choice", { options: middles })];
+    const options = [];
+    choice.options.forEach((o, i) => {
+      if (i === idx[0]) options.push([...start, ...inner, ...end]);
+      else if (!idx.includes(i)) options.push(o);
+    });
+    return { options, start, end, indexes: idx };
+  };
+
+  /** The options that share the most at their start and end (counting text by its characters): indexes, or null
+      when no two options share anything. Grown from the best pair while what they share stays as long. */
+  RR.bestPullOut = function (choice) {
+    const n = choice.options.length;
+    const size = (ix) => { const s = shared(ix.map((i) => choice.options[i])); return s.a + s.b; };
+    let best = null, most = 0;
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+      const k = size([i, j]);
+      if (k > most) { most = k; best = [i, j]; }
+    }
+    if (!best) return null;
+    for (let i = 0; i < n; i++) if (!best.includes(i) && size([...best, i]) === most) best.push(i);
+    return best.sort((x, y) => x - y);
+  };
+
   /** A run of text pieces, each a fixed number of times, as one text piece ("ab", "c"{2} -> "abcc"), their comments
       kept; null if any is not text or repeats a varying number of times. */
   RR.mergeText = function (nodes) {

@@ -1496,6 +1496,79 @@ def test_the_piece_pane_notes_covered_options(rr):
     expect(notes.first).to_contain_text("also matched by option 1")
 
 
+# --- pulling out what options share --------------------------------------------------------------------------
+
+SHARED = (r"^(?:this-[a-z]{2}-[a-z]{4}-fd-[0-9]{4}|this-[a-z]{2}-[a-z]{1,2}(?:6|65|7)[a-z]{1,2}-fd-[0-9]{4}"
+          r"|this-jg-dit8-fd-7543|this-yj-5dug-fd-9467)$")
+
+
+@pytest.mark.parametrize("source, indexes, expected", [
+    (SHARED, None, r"this-(?:[a-z]{2}-[a-z]{4}-fd-[0-9]{4}|[a-z]{2}-[a-z]{1,2}(?:6|65|7)[a-z]{1,2}-fd-[0-9]{4}"
+                   r"|jg-dit8-fd-7543|yj-5dug-fd-9467)"),
+    (SHARED, [0, 1], r"(?:this-[a-z]{2}-(?:[a-z]{4}|[a-z]{1,2}(?:6|65|7)[a-z]{1,2})-fd-[0-9]{4}"
+                     r"|this-jg-dit8-fd-7543|this-yj-5dug-fd-9467)"),
+    (r"(?:abc|abd)", None, r"ab(?:c|d)"),
+    (r"(?:ab|abc)", None, r"abc?"),                       # one is all shared: its part is "nothing"
+    (r"(?:ab|cd)", None, None),
+])
+def test_pull_out_what_options_share(rr, source, indexes, expected):
+    got = call(rr, """(() => { const c = []; RR.walk(RR.parse(args[0]).pattern.items, (n) => { if (n.type === "choice") c.push(n); });
+        const r = RR.pullOutCommon(c[0], args[1]); return r && RR.toRegexBody([RR.make("choice", { options: r.options })]); })()""",
+                source, indexes)
+    assert got == expected
+
+
+def test_the_options_that_share_the_most(rr):
+    got = call(rr, """(() => { const c = []; RR.walk(RR.parse(args[0]).pattern.items, (n) => { if (n.type === "choice") c.push(n); });
+        return RR.bestPullOut(c[0]); })()""", SHARED)
+    assert got == [0, 1]
+
+
+def test_pull_out_from_the_menu(rr):
+    decode(rr, SHARED)
+    rr.get_by_test_id("rr-choice-edit").first.click()
+    some = rr.get_by_test_id("rr-pull-out-some")
+    expect(some).to_contain_text("Pull out from options 1 and 2")
+    expect(some).to_contain_text("this-[a-z]{2}-…-fd-[0-9]{4}")
+    some.click()
+    expect(rr.get_by_test_id("rr-regex")).to_have_text(
+        "^(?:this-[a-z]{2}-(?:[a-z]{4}|[a-z]{1,2}(?:6|65|7)[a-z]{1,2})-fd-[0-9]{4}|this-jg-dit8-fd-7543|this-yj-5dug-fd-9467)$")
+    rr.locator("#rr-undo").click()
+    expect(rr.get_by_test_id("rr-regex")).to_have_text(SHARED)
+
+
+def test_pulling_out_from_all_options_unwraps_the_one_of(rr):
+    decode(rr, "^x(?:abc|abd)$")
+    rr.get_by_test_id("rr-choice-edit").first.click()
+    expect(rr.get_by_test_id("rr-pull-out-some")).to_have_count(0)     # the best options are all of them
+    rr.get_by_test_id("rr-pull-out").click()
+    expect(rr.get_by_test_id("rr-regex")).to_have_text("^xab(?:c|d)$")
+
+
+def test_a_repeated_one_of_becomes_a_group(rr):
+    decode(rr, "^(?:abc|abd)+$")
+    rr.get_by_test_id("rr-choice-edit").first.click()
+    rr.get_by_test_id("rr-pull-out").click()
+    expect(rr.get_by_test_id("rr-regex")).to_have_text("^(?:ab(?:c|d))+$")
+
+
+def test_nothing_in_common_to_pull_out(rr):
+    decode(rr, "^(?:ab|cd)$")
+    rr.get_by_test_id("rr-choice-edit").click()
+    expect(rr.get_by_test_id("rr-pull-out")).to_be_disabled()
+    expect(rr.get_by_test_id("rr-pull-out")).to_contain_text("No common start/end")
+
+
+def test_pull_out_from_the_piece_pane_and_right_click(rr):
+    decode(rr, "^(?:abc|abd)$")
+    rr.get_by_test_id("rr-choice").locator("text").first.click(button="right")
+    expect(rr.get_by_test_id("rr-context-menu").get_by_test_id("rr-pull-out")).to_be_enabled()
+    rr.keyboard.press("Escape")
+    rr.get_by_test_id("rr-choice").locator("text").first.click()
+    rr.get_by_test_id("rr-pull-out-button").click()
+    expect(rr.get_by_test_id("rr-regex")).to_have_text("^ab(?:c|d)$")
+
+
 def test_the_text_buttons_show_small_examples(rr):
     decode(rr, "loc-01")
     node(rr, "loc-01").click()

@@ -123,7 +123,7 @@ match highlights it in the diagram.
   Group, merge and delete are in the bottom row of the pane, drawn as before ↓ after.
 - **Right-click** a piece or a frame (or press the menu key on it) for a menu of what can be done with it: convert
   or split it, make it optional, repeat it or set it to once, group or ungroup it, add a comment, copy it as regex,
-  or delete it. For a one of, it also offers checking for covered options and adding an option. Right-click inside a
+  or delete it. For a one of, it also offers pulling out the common start/end, removing covered options and adding an option. Right-click inside a
   Shift+click run to group, merge or delete the whole run.
 - **Text pieces** can be:
   - split at the cursor;
@@ -138,6 +138,13 @@ match highlights it in the diagram.
   orange **!** (hover it to see which). This is worked out again after every change. Click a mark to remove that
   option, or use **edit ▾ → Remove the covered options**. When only one option is left, its pieces go back in line.
   The Selected piece pane notes covered options too.
+- **Pull out the common start/end:** when the options of a one of start or end with the same pieces,
+  **edit ▾ → Pull out the common start/end** makes them one path: the shared start, a one of the parts that
+  differ, then the shared end. What it matches stays the same. If only some options share the most, the menu also
+  offers **Pull out from options 1 and 2** (for example), which leaves the others as they are. So
+  `(?:this-[a-z]{2}-[a-z]{4}-fd-[0-9]{4}|this-[a-z]{2}-[a-z]{1,2}(?:6|65|7)[a-z]{1,2}-fd-[0-9]{4}|…)` becomes
+  `(?:this-[a-z]{2}-(?:[a-z]{4}|[a-z]{1,2}(?:6|65|7)[a-z]{1,2})-fd-[0-9]{4}|…)`. Text is compared letter by
+  letter, so `abc|abd` gives `ab(?:c|d)`. This is also on the right-click menu and in the Selected piece pane.
 - **Merge into text:** Shift+click to select adjacent text pieces, then press **Merge into text** to make them one
   text piece (`loc`, `-`, `01` becomes `loc-01`). Each must occur a fixed number of times.
 - **Merge into characters:** Shift+click to select adjacent pieces, then press **Merge into characters**. Their
