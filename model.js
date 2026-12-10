@@ -536,11 +536,23 @@
     return { runs, gaps };
   }
 
-  function charsFor(values) {
+  // while building from values: true when every letter in all of them is from a to f (or A to F), 8 or more of them,
+  // with digits too: the values are hex (GUIDs, hashes), so a part with letters is 0–9 a–f, not all letters
+  let hexValues = false;
+  const HEX_ONLY = /^(?:[a-f]+|[A-F]+)$/;
+
+  /** Characters of the kinds in `values`, as long as the shortest to the longest. `hex`: building from values, so a
+      part with letters becomes hex when the values are (see hexValues). */
+  function charsFor(values, hex) {
     const all = values.join("");
     const lengths = values.map((v) => v.length);
     const n = { lower: /[a-z]/.test(all), upper: /[A-Z]/.test(all), digits: /[0-9]/.test(all),
       extra: Array.from(new Set(all.replace(/[A-Za-z0-9]/g, ""))).join("") };
+    const letters = all.replace(/[^A-Za-z]/g, "");
+    if (hex && hexValues && letters && HEX_ONLY.test(letters)) {
+      n.extra += n.lower ? "abcdef" : "ABCDEF";
+      n.lower = n.upper = false;
+    }
     if (!n.lower && !n.upper && !n.digits && !n.extra) n.lower = true;
     return RR.make("chars", Object.assign(n, { min: Math.min(...lengths), max: Math.max(...lengths) }));
   }
@@ -755,7 +767,7 @@
     for (let i = 0; i < len;) {
       let j = i;
       while (j < len && fixed[j] === fixed[i]) j++;
-      pieces.push(fixed[i] ? RR.make("text", { text: values[0].slice(i, j) }) : charsFor(values.map((v) => v.slice(i, j))));
+      pieces.push(fixed[i] ? RR.make("text", { text: values[0].slice(i, j) }) : charsFor(values.map((v) => v.slice(i, j)), true));
       i = j;
     }
     return pieces;
@@ -784,7 +796,7 @@
       const inner = middle.some((m) => m) ? inferColumn(middle, notes, `${where} (middle)`) : [];
       return [head ? RR.make("text", { text: head }) : null, ...inner, tail ? RR.make("text", { text: tail }) : null].filter(Boolean);
     }
-    const piece = charsFor(values);
+    const piece = charsFor(values, true);
     notes.push(`${where}: varies, so ${RR.describeNode(piece)}`);
     return [piece];
   }
@@ -865,7 +877,13 @@
   /** {pattern, notes, delimiters} from example values (blank lines ignored). */
   RR.infer = function (values) {
     const samples = Array.from(new Set(values.map((v) => v.trim()).filter((v) => v)));
-    const notes = [];
+    const seen = samples.join(""), letters = seen.replace(/[^A-Za-z]/g, "");
+    hexValues = letters.length >= 8 && HEX_ONLY.test(letters) && /[0-9]/.test(seen);
+    try { return infer(samples); } finally { hexValues = false; }
+  };
+
+  function infer(samples) {
+    const notes = hexValues ? ["every letter is from a to f, so the values look like hex: parts with letters are 0–9 a–f"] : [];
     if (!samples.length) return { pattern: { whole: true, name: "", items: [] }, notes: ["No values to look at."], delimiters: [] };
     const groups = new Map();
     for (const v of samples) {
@@ -901,7 +919,7 @@
       items = [RR.make("choice", { options })];
     } else {
       notes.push("too many different shapes to line up: one run of the characters seen");
-      items = [charsFor(samples)];
+      items = [charsFor(samples, true)];
     }
     const summary = delimiterNotes(delimiters);
     return { pattern: { whole: true, name: "", items }, notes: summary.map((d) => d.text).concat(notes), delimiters: summary };

@@ -398,6 +398,8 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
 .rr-mini-opt-q { font: 700 10px/1 system-ui, sans-serif; color: var(--muted); }
 .rr-mini-opt-line { align-self: stretch; height: 5px; margin: 1px -5px 1px; border: 1.5px solid var(--muted); border-bottom: none; border-radius: 5px 5px 0 0; }
 .rr-mini-count { font: 700 10px system-ui, sans-serif; color: var(--fg); margin-left: 1px; }
+.rr-check-sub { padding-left: 1.4rem; }
+.rr-check-sub small { color: var(--muted); }
 
 </style>
   <script>
@@ -939,11 +941,23 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
     return { runs, gaps };
   }
 
-  function charsFor(values) {
+  // while building from values: true when every letter in all of them is from a to f (or A to F), 8 or more of them,
+  // with digits too: the values are hex (GUIDs, hashes), so a part with letters is 0–9 a–f, not all letters
+  let hexValues = false;
+  const HEX_ONLY = /^(?:[a-f]+|[A-F]+)$/;
+
+  /** Characters of the kinds in `values`, as long as the shortest to the longest. `hex`: building from values, so a
+      part with letters becomes hex when the values are (see hexValues). */
+  function charsFor(values, hex) {
     const all = values.join("");
     const lengths = values.map((v) => v.length);
     const n = { lower: /[a-z]/.test(all), upper: /[A-Z]/.test(all), digits: /[0-9]/.test(all),
       extra: Array.from(new Set(all.replace(/[A-Za-z0-9]/g, ""))).join("") };
+    const letters = all.replace(/[^A-Za-z]/g, "");
+    if (hex && hexValues && letters && HEX_ONLY.test(letters)) {
+      n.extra += n.lower ? "abcdef" : "ABCDEF";
+      n.lower = n.upper = false;
+    }
     if (!n.lower && !n.upper && !n.digits && !n.extra) n.lower = true;
     return RR.make("chars", Object.assign(n, { min: Math.min(...lengths), max: Math.max(...lengths) }));
   }
@@ -1158,7 +1172,7 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
     for (let i = 0; i < len;) {
       let j = i;
       while (j < len && fixed[j] === fixed[i]) j++;
-      pieces.push(fixed[i] ? RR.make("text", { text: values[0].slice(i, j) }) : charsFor(values.map((v) => v.slice(i, j))));
+      pieces.push(fixed[i] ? RR.make("text", { text: values[0].slice(i, j) }) : charsFor(values.map((v) => v.slice(i, j)), true));
       i = j;
     }
     return pieces;
@@ -1187,7 +1201,7 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
       const inner = middle.some((m) => m) ? inferColumn(middle, notes, `${where} (middle)`) : [];
       return [head ? RR.make("text", { text: head }) : null, ...inner, tail ? RR.make("text", { text: tail }) : null].filter(Boolean);
     }
-    const piece = charsFor(values);
+    const piece = charsFor(values, true);
     notes.push(`${where}: varies, so ${RR.describeNode(piece)}`);
     return [piece];
   }
@@ -1268,7 +1282,13 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
   /** {pattern, notes, delimiters} from example values (blank lines ignored). */
   RR.infer = function (values) {
     const samples = Array.from(new Set(values.map((v) => v.trim()).filter((v) => v)));
-    const notes = [];
+    const seen = samples.join(""), letters = seen.replace(/[^A-Za-z]/g, "");
+    hexValues = letters.length >= 8 && HEX_ONLY.test(letters) && /[0-9]/.test(seen);
+    try { return infer(samples); } finally { hexValues = false; }
+  };
+
+  function infer(samples) {
+    const notes = hexValues ? ["every letter is from a to f, so the values look like hex: parts with letters are 0–9 a–f"] : [];
     if (!samples.length) return { pattern: { whole: true, name: "", items: [] }, notes: ["No values to look at."], delimiters: [] };
     const groups = new Map();
     for (const v of samples) {
@@ -1304,7 +1324,7 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
       items = [RR.make("choice", { options })];
     } else {
       notes.push("too many different shapes to line up: one run of the characters seen");
-      items = [charsFor(samples)];
+      items = [charsFor(samples, true)];
     }
     const summary = delimiterNotes(delimiters);
     return { pattern: { whole: true, name: "", items }, notes: summary.map((d) => d.text).concat(notes), delimiters: summary };
@@ -1952,6 +1972,8 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
     return n.not ? `not ${label}` : label;
   }
 
+  const HEX = ["a", "b", "c", "d", "e", "f"];
+
   function layoutBox(n) {
     const label = boxLabel(n);
     const mono = n.type === "text" || n.type === "raw" || (n.type === "chars" && !n.lower && !n.upper && !n.digits && !n.not);
@@ -1960,7 +1982,8 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
       w, up: BOX_H / 2, down: BOX_H / 2,
       render(L, x, y) {
         const broken = n.type === "ref" && !RR.refTarget(pattern, n);
-        const kind = n.type !== "chars" || n.not ? "" : (n.lower || n.upper) && n.digits ? " rr-chars-mixed" : n.digits ? " rr-chars-digits" : n.lower || n.upper ? " rr-chars-letters" : "";
+        const letters = n.type === "chars" && (n.lower || n.upper || /[A-Za-z]/.test(n.extra)); // hex a–f counts as letters
+        const kind = n.type !== "chars" || n.not ? "" : letters && n.digits ? " rr-chars-mixed" : n.digits ? " rr-chars-digits" : letters ? " rr-chars-letters" : "";
         const cls = `rr-node rr-${n.type}${kind}${n.not ? " rr-not" : ""}${isSelected(n.id) ? " rr-selected" : ""}${n.type === "text" && !n.text ? " rr-empty" : ""}${broken ? " rr-broken" : ""}`;
         if (n.type === "ref") L.refs.push({ n, x, y, w });
         const g = s("g", { class: cls, "data-id": n.id, "data-testid": "rr-node", "data-type": n.type, role: "button", tabindex: "0",
@@ -3353,11 +3376,21 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
         h("small", { "data-testid": "rr-to-chars-hint" }, "")));
     } else if (n.type === "chars") {
       const box = (key, label) => h("label", { class: "rr-check" }, h("input", { type: "checkbox", checked: n[key], "data-testid": `rr-${key}`,
-        onchange: (e) => change(() => { n[key] = e.target.checked; }) }), label);
+        onchange: (e) => { change(() => { n[key] = e.target.checked; }); openEditor(); } }), label);
+      // hex: the letters a–f, kept in its extra characters (shown here as a box of its own, not in "also these")
+      const hex = HEX.every((c) => n.extra.includes(c));
+      const notHex = (t) => Array.from(t).filter((c) => !HEX.includes(c)).join("");
       body.push(h("div", { class: "rr-field" }, h("label", {}, "Allowed characters"),
         box("lower", "lowercase letters a–z"), box("upper", "UPPERCASE letters A–Z"), box("digits", "digits 0–9"),
-        h("label", { class: "rr-check" }, "also these: ", h("input", { type: "text", value: n.extra, class: "rr-extra", spellcheck: false,
-          "data-testid": "rr-extra", placeholder: "e.g. -_.", oninput: (e) => change(() => { n.extra = e.target.value; }, `extra-${n.id}`) })),
+        h("label", { class: "rr-check rr-check-sub", title: n.lower ? "a–z already includes a–f" : "With digits 0–9: hexadecimal, [0-9a-f]" },
+          h("input", { type: "checkbox", checked: hex || n.lower, disabled: n.lower, "data-testid": "rr-hex",
+            onchange: (e) => { const on = e.target.checked; change(() => { n.extra = on ? notHex(n.extra) + HEX.join("") : notHex(n.extra); }); openEditor(); } }),
+          "hex letters a–f", n.digits ? h("small", {}, " (with 0–9: hex)") : null),
+        h("label", { class: "rr-check" }, "also these: ", h("input", { type: "text", value: hex ? notHex(n.extra) : n.extra, class: "rr-extra", spellcheck: false,
+          "data-testid": "rr-extra", placeholder: "e.g. -_.", oninput: (e) => {
+            const keep = HEX.every((c) => n.extra.includes(c));
+            change(() => { n.extra = keep ? notHex(e.target.value) + HEX.join("") : e.target.value; }, `extra-${n.id}`);
+          } })),
         h("label", { class: "rr-check" }, h("input", { type: "checkbox", checked: !!n.not, "data-testid": "rr-not",
           onchange: (e) => change(() => { n.not = e.target.checked; }) }), "anything except these"),
         h("small", {}, n.not ? "Each position is any character that is not one of these." : "Each position is one of these characters.")),

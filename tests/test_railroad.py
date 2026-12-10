@@ -328,6 +328,49 @@ def test_values_whose_letters_and_digits_mix_line_up_by_their_delimiters(rr, val
         assert re.fullmatch(expected.strip("^$"), v)
 
 
+GUIDS = ["ba75f4e9-a8fc-82f4-f4d9-37ee8a5b7991", "b39b9c0a-e560-3a1a-016d-6dac86101580", "6cdfa335-7645-51d6-4129-81fee2a2e129",
+         "b6bef221-d512-cc34-ffaa-aa26b4b5b2fe", "af037c8e-f7a5-0918-e525-bfea07008d4d", "beb06da8-15fd-b72a-e97a-d22f4c922af7",
+         "cb34a3b2-0a9a-fafc-680d-3cd50030a7d5", "8d1964dd-008d-fbd0-c414-a52ee0629ec7"]  # made up
+
+
+@pytest.mark.parametrize("values, expected", [
+    (GUIDS, "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"),          # hex: letters only a to f
+    (GUIDS[:4], "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"),      # fewer: decided from all of them
+    ([g.upper() for g in GUIDS], "^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$"),
+    (["a1-x", "2b-y", "c3-z"], "^[a-z0-9]{2}-[a-z]$"),                                    # too few letters to tell
+])
+def test_hex_values(rr, values, expected):
+    result = call(rr, "RR.infer(args[0])", values)
+    assert call(rr, "RR.toRegex(args[0])", result["pattern"]) == expected
+    for v in values:
+        assert re.fullmatch(expected.strip("^$"), v)
+
+
+def test_hex_letters_tick_box(rr):
+    decode(rr, "^x[0-9]{8}$")
+    node(rr, "0–9").click()
+    rr.get_by_test_id("rr-hex").check()
+    expect(rr.get_by_test_id("rr-regex")).to_have_text("^x[0-9a-f]{8}$")
+    expect(rr.get_by_test_id("rr-extra")).to_have_value("")                 # a–f is not repeated in "also these"
+    rr.get_by_test_id("rr-extra").fill("-")
+    expect(rr.get_by_test_id("rr-regex")).to_have_text("^x[0-9a-f-]{8}$")
+    rr.get_by_test_id("rr-hex").uncheck()
+    expect(rr.get_by_test_id("rr-regex")).to_have_text("^x[0-9-]{8}$")
+    rr.get_by_test_id("rr-lower").check()
+    expect(rr.get_by_test_id("rr-hex")).to_be_disabled()                    # a–z already has a–f
+
+
+def test_decoded_hex_shows_ticked(rr):
+    decode(rr, "^[0-9a-f]{4}$")
+    rr.locator("[data-type=chars]").first.click()
+    expect(rr.get_by_test_id("rr-hex")).to_be_checked()
+    expect(rr.get_by_test_id("rr-extra")).to_have_value("")
+
+
+def test_convert_to_characters_is_not_hex(rr):
+    assert call(rr, 'RR.toRegexBody([RR.textToChars(RR.make("text", { text: "abcdef12" }))])') == "[a-z0-9]{8}"
+
+
 def test_different_layouts_stay_separate_options(rr):
     values = ["a-b1", "c-2d", "x-y-z", "q-r-s"]
     result = call(rr, "RR.infer(args[0])", values)

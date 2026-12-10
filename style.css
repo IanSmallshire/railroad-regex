@@ -389,3 +389,5 @@ textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; 
 .rr-mini-opt-q { font: 700 10px/1 system-ui, sans-serif; color: var(--muted); }
 .rr-mini-opt-line { align-self: stretch; height: 5px; margin: 1px -5px 1px; border: 1.5px solid var(--muted); border-bottom: none; border-radius: 5px 5px 0 0; }
 .rr-mini-count { font: 700 10px system-ui, sans-serif; color: var(--fg); margin-left: 1px; }
+.rr-check-sub { padding-left: 1.4rem; }
+.rr-check-sub small { color: var(--muted); }

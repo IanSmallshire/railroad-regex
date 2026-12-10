@@ -196,6 +196,8 @@
     return n.not ? `not ${label}` : label;
   }
 
+  const HEX = ["a", "b", "c", "d", "e", "f"];
+
   function layoutBox(n) {
     const label = boxLabel(n);
     const mono = n.type === "text" || n.type === "raw" || (n.type === "chars" && !n.lower && !n.upper && !n.digits && !n.not);
@@ -204,7 +206,8 @@
       w, up: BOX_H / 2, down: BOX_H / 2,
       render(L, x, y) {
         const broken = n.type === "ref" && !RR.refTarget(pattern, n);
-        const kind = n.type !== "chars" || n.not ? "" : (n.lower || n.upper) && n.digits ? " rr-chars-mixed" : n.digits ? " rr-chars-digits" : n.lower || n.upper ? " rr-chars-letters" : "";
+        const letters = n.type === "chars" && (n.lower || n.upper || /[A-Za-z]/.test(n.extra)); // hex a–f counts as letters
+        const kind = n.type !== "chars" || n.not ? "" : letters && n.digits ? " rr-chars-mixed" : n.digits ? " rr-chars-digits" : letters ? " rr-chars-letters" : "";
         const cls = `rr-node rr-${n.type}${kind}${n.not ? " rr-not" : ""}${isSelected(n.id) ? " rr-selected" : ""}${n.type === "text" && !n.text ? " rr-empty" : ""}${broken ? " rr-broken" : ""}`;
         if (n.type === "ref") L.refs.push({ n, x, y, w });
         const g = s("g", { class: cls, "data-id": n.id, "data-testid": "rr-node", "data-type": n.type, role: "button", tabindex: "0",
@@ -1597,11 +1600,21 @@
         h("small", { "data-testid": "rr-to-chars-hint" }, "")));
     } else if (n.type === "chars") {
       const box = (key, label) => h("label", { class: "rr-check" }, h("input", { type: "checkbox", checked: n[key], "data-testid": `rr-${key}`,
-        onchange: (e) => change(() => { n[key] = e.target.checked; }) }), label);
+        onchange: (e) => { change(() => { n[key] = e.target.checked; }); openEditor(); } }), label);
+      // hex: the letters a–f, kept in its extra characters (shown here as a box of its own, not in "also these")
+      const hex = HEX.every((c) => n.extra.includes(c));
+      const notHex = (t) => Array.from(t).filter((c) => !HEX.includes(c)).join("");
       body.push(h("div", { class: "rr-field" }, h("label", {}, "Allowed characters"),
         box("lower", "lowercase letters a–z"), box("upper", "UPPERCASE letters A–Z"), box("digits", "digits 0–9"),
-        h("label", { class: "rr-check" }, "also these: ", h("input", { type: "text", value: n.extra, class: "rr-extra", spellcheck: false,
-          "data-testid": "rr-extra", placeholder: "e.g. -_.", oninput: (e) => change(() => { n.extra = e.target.value; }, `extra-${n.id}`) })),
+        h("label", { class: "rr-check rr-check-sub", title: n.lower ? "a–z already includes a–f" : "With digits 0–9: hexadecimal, [0-9a-f]" },
+          h("input", { type: "checkbox", checked: hex || n.lower, disabled: n.lower, "data-testid": "rr-hex",
+            onchange: (e) => { const on = e.target.checked; change(() => { n.extra = on ? notHex(n.extra) + HEX.join("") : notHex(n.extra); }); openEditor(); } }),
+          "hex letters a–f", n.digits ? h("small", {}, " (with 0–9: hex)") : null),
+        h("label", { class: "rr-check" }, "also these: ", h("input", { type: "text", value: hex ? notHex(n.extra) : n.extra, class: "rr-extra", spellcheck: false,
+          "data-testid": "rr-extra", placeholder: "e.g. -_.", oninput: (e) => {
+            const keep = HEX.every((c) => n.extra.includes(c));
+            change(() => { n.extra = keep ? notHex(e.target.value) + HEX.join("") : e.target.value; }, `extra-${n.id}`);
+          } })),
         h("label", { class: "rr-check" }, h("input", { type: "checkbox", checked: !!n.not, "data-testid": "rr-not",
           onchange: (e) => change(() => { n.not = e.target.checked; }) }), "anything except these"),
         h("small", {}, n.not ? "Each position is any character that is not one of these." : "Each position is one of these characters.")),

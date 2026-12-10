@@ -66,6 +66,9 @@ Your current pattern is kept in the browser's local storage.
   between their delimiters (`this-is-hjgf-fd-7654`, `this-jg-dit8-fd-7543`), they are lined up by the delimiters
   instead: one path, where a part that mixes letters and digits becomes **Characters** of both (`[a-z0-9]{4}`).
 - Values with a different number of parts become separate options.
+- When every letter in the values is from a to f (GUIDs, hashes), they are taken as hex: a part with letters becomes
+  `[0-9a-f]` rather than `[a-z0-9]`, so GUIDs give `^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`.
+- In the Selected piece pane, Characters have a **hex letters a–f** tick box under **digits 0–9**.
 - The notes summarise the delimiters, e.g. *Delimiter "-": mandatory in 4 places; optional in 1 place*.
 
 ## Reading the diagram
